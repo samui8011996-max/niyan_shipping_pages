@@ -152,7 +152,7 @@ const LINE_NOTE_RULES = {
   "322381305": { dog: "黑", extra: "+檜木精油" },   // 旺旺芬芳好運組 招財犬 炭錢黑+檜木精油 → 狗 黑財+檜木精油
   "322027872": { dog: true },     // 【狗狗有財】好運旺旺招財犬 (富) → 狗 灰富 / 狗 白富(顏色看規格)
   "322301178": { short: true },   // 天后派對Q版媽祖公仔 → 媽祖
-  "322575749": { short: true },   // 【天赦日迎好運】胖胖招財招福貓(大) → 胖胖貓(大)
+  "322575749": { short: true, extra: "+附聖誕帽" },   // 【聖誕禮物】胖胖招財招福貓(大)+附聖誕帽 → 【雷雕】胖胖貓(大)黃+附聖誕帽(帽子要印出來,不然會漏放)
   // 圓滾滾幸運貓團圓版 6 色 → 雙手貓(三入) 黃(使用者 2026-10-21)
   "322209152": { title: "雙手貓(三入) 黃" },
   "322234353": { title: "雙手貓(三入) 黑" },
@@ -221,7 +221,7 @@ function buildNoteRaw(row) {
   const qty = row["數量"] ?? 1;
   if (rule.short && typeof buildShortCode === "function") {
     const r = buildShortCode({ "商品名稱": row["商品名稱"], "規格設定": row["規格設定"], "數量": qty });
-    if (!r.unknown) return r.compact;
+    if (!r.unknown) return rule.extra ? r.compact.replace(/ x(\d+)$/, rule.extra + " x$1") : r.compact;
     return buildNoteFull(row);
   }
   if (rule.giantLaser) {
