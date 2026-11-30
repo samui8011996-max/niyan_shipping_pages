@@ -52,7 +52,7 @@ const WEB_SKU_RULES = [
     m => ["胖胖貓" + webSize(m[1]), WEB_COLORS[m[2]] + "金+" + WEB_COLORS[m[3]] + "福", "+木"]],   // 兩隻不同色,要分金/福
   // 好運禮盒:小胖胖貓 + 護手霜 / + 精油(含木片底座)
   [/^GIFT-CREAM-([A-Z]+)-(GOLD|FU)$/,
-    m => ["胖胖貓(小)", WEB_COLORS[m[1]] + WEB_STYLES[m[2]], "+霜"]],
+    m => ["胖胖貓(小)", WEB_COLORS[m[1]] + WEB_STYLES[m[2]], "+護手霜"]],   // 寫完整「護手霜」,只寫「霜」看不懂(使用者 2026-11-30)
   [/^GIFT-OIL-([A-Z]+)-(GOLD|FU)-([A-Z]+)$/,
     m => ["胖胖貓(小)", WEB_COLORS[m[1]] + WEB_STYLES[m[2]], "+木+" + WEB_OILS[m[3]]]],
   [/^GIFT-TETRAPOD-([A-Z]+)$/, m => ["消波塊4.5cm", "+" + WEB_OILS[m[1]]]],
