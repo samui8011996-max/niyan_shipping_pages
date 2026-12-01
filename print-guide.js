@@ -48,18 +48,20 @@ const PG_TABS = [
         <li>在 Adobe 裡按列印(Ctrl+P)。</li>
       </ol>
       <h3>列印視窗設定</h3>
+      <img class="pg-img" src="help/printer-adobe.png" alt="Adobe 列印視窗:照紅框編號設定">
       <table class="pg-table">
         <tr><th>項目</th><th>設成</th></tr>
         <tr><td>印表機</td><td>Xprinter XP-490B</td></tr>
         <tr><td>列印的頁數</td><td>所有頁面</td></tr>
-        <tr><td>頁面大小調整和處理</td><td>按「大小」→ 選「縮小超過大小的頁面」</td></tr>
+        <tr><td>頁面大小調整和處理</td><td>按「大小」→ 選「符合」</td></tr>
         <tr><td>依 PDF 頁面大小選擇紙張來源</td><td>打勾</td></tr>
         <tr><td>方向</td><td>自動</td></tr>
         <tr><td>以灰階列印、節省墨水</td><td>不勾</td></tr>
       </table>
-      <p>右邊預覽要看到「比例:100%」,整張託運單完整出現在框內。</p>
+      <p>右邊預覽要看到整張託運單完整出現在框內(比例 100% 上下都正常,圖上是 104%)。</p>
       <h3>印表機內容(第一次設定或印歪時檢查)</h3>
       <p>列印視窗按印表機旁的「內容」→「頁面設定」分頁:</p>
+      <img class="pg-img" src="help/printer-props.png" alt="印表機內容:頁面設定分頁,照紅框編號設定">
       <table class="pg-table">
         <tr><th>項目</th><th>設成</th></tr>
         <tr><td>標籤樣式名稱</td><td>郵政物流 (100.0 mm x 180.0 mm)</td></tr>
@@ -68,13 +70,14 @@ const PG_TABS = [
       </table>
       <h3>超商的單(4×6):直接用瀏覽器印</h3>
       <p>超商的單(4×6 貼紙)不用存檔,在瀏覽器按列印(Ctrl+P)就可以:</p>
+      <img class="pg-img" src="help/printer-cvs.png" alt="瀏覽器列印:照紅框編號設定">
       <table class="pg-table">
         <tr><th>項目</th><th>設成</th></tr>
         <tr><td>目的地</td><td>Xprinter XP-490B</td></tr>
         <tr><td>頁面</td><td>全部</td></tr>
         <tr><td>紙張大小</td><td>4 x 6(在「顯示更多」裡)</td></tr>
         <tr><td>每張工作表頁數</td><td>1</td></tr>
-        <tr><td>縮放比例</td><td>自訂 120</td></tr>
+        <tr><td>縮放比例</td><td>自訂:蝦皮的單 100(圖上這張)、官網 7-11 寄貨便 120</td></tr>
       </table>`
   },
   {
@@ -323,6 +326,7 @@ function pgEnsureModal() {
     .pg-note { font-size: 13px; color: var(--text-dim); }
     .pg-at { display: inline-block; font-size: 12px; font-weight: 600; padding: 0 7px; margin-right: 6px; border-radius: 999px;
              border: 1px solid var(--accent); color: var(--accent); line-height: 1.6; vertical-align: 1px; }
+    .pg-img { display: block; max-width: 100%; height: auto; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 8px; }
     .pg-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px; }
     .pg-table th, .pg-table td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
     .pg-table th { background: var(--bg-input); font-weight: 600; }`;
