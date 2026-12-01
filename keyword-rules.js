@@ -212,8 +212,11 @@ function lineNormalizeAddons(note) {
 
 // 黑貓出貨表/分區列印/離島標籤用的備註
 function buildNote(row) {
-  return lineNormalizeAddons(buildNoteRaw(row));
+  // 雷雕加購用記號先佔位,等 lineNormalizeAddons 補完逗號再換回「 加購: 」(使用者要的寫法前面不加逗號)
+  return lineNormalizeAddons(buildNoteRaw(row)).split(LINE_LASER_ADDON_MARK).join(" 加購: ");
 }
+
+const LINE_LASER_ADDON_MARK = "";
 
 function buildNoteRaw(row) {
   const rule = lineRuleFor(row);
@@ -221,7 +224,13 @@ function buildNoteRaw(row) {
   const qty = row["數量"] ?? 1;
   if (rule.short && typeof buildShortCode === "function") {
     const r = buildShortCode({ "商品名稱": row["商品名稱"], "規格設定": row["規格設定"], "數量": qty });
-    if (!r.unknown) return rule.extra ? r.compact.replace(/ x(\d+)$/, rule.extra + " x$1") : r.compact;
+    if (!r.unknown) {
+      // 雷雕加購(2026-12-01 使用者指定寫法):規格「加購: 聖誕雷雕-聖誕樹」照原文接在最後,
+      // 【雷雕】胖胖貓(大)黃金+附聖誕帽 加購: 聖誕雷雕-聖誕樹 x1,不然只看到【雷雕】不知道刻哪個圖
+      const laserAddon = (String(row["規格設定"] ?? "").match(/加購[:：]\s*([^,，]*雷雕[^,，]*)/) || [])[1]?.trim();
+      const tail = (rule.extra || "") + (laserAddon ? LINE_LASER_ADDON_MARK + laserAddon : "");
+      return tail ? r.compact.replace(/ x(\d+)$/, tail + " x$1") : r.compact;
+    }
     return buildNoteFull(row);
   }
   if (rule.giantLaser) {
