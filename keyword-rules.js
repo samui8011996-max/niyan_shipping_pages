@@ -152,7 +152,7 @@ const LINE_NOTE_RULES = {
   "322381305": { dog: "黑", extra: "+檜木精油" },   // 旺旺芬芳好運組 招財犬 炭錢黑+檜木精油 → 狗 黑財+檜木精油
   "322027872": { dog: true },     // 【狗狗有財】好運旺旺招財犬 (富) → 狗 灰富 / 狗 白富(顏色看規格)
   "322301178": { short: true },   // 天后派對Q版媽祖公仔 → 媽祖
-  "322575749": { short: true, extra: "+附聖誕帽" },   // 【聖誕禮物】胖胖招財招福貓(大)+附聖誕帽 → 【雷雕】胖胖貓(大)黃+附聖誕帽(帽子要印出來,不然會漏放)
+  "322575749": { short: true, extra: "+附聖誕帽", addonRaw: true },   // 【聖誕禮物】胖胖招財招福貓(大)+附聖誕帽 → 【雷雕】胖胖貓(大)黃+附聖誕帽(帽子要印出來,不然會漏放)
   // 圓滾滾幸運貓團圓版 6 色 → 雙手貓(三入) 黃(使用者 2026-10-21)
   "322209152": { title: "雙手貓(三入) 黃" },
   "322234353": { title: "雙手貓(三入) 黑" },
@@ -223,12 +223,16 @@ function buildNoteRaw(row) {
   if (!rule) return buildNoteFull(row);
   const qty = row["數量"] ?? 1;
   if (rule.short && typeof buildShortCode === "function") {
-    const r = buildShortCode({ "商品名稱": row["商品名稱"], "規格設定": row["規格設定"], "數量": qty });
+    // addonRaw:規格的「加購: ○○」不進簡寫,照原文接在最後(使用者 2026-12-01 指定寫法):
+    //   【雷雕】胖胖貓(大)黃金+附聖誕帽 加購: 聖誕雷雕-聖誕樹 x1
+    //   胖胖貓(大)黃金+附聖誕帽 加購: 小招福貓(同色) x1(簡寫認不得這種加購,會整個漏掉)
+    const specAll = String(row["規格設定"] ?? "");
+    const addonM = rule.addonRaw ? specAll.match(/[,，]?\s*加購[:：]\s*([^,，]*)/) : null;
+    const addon = addonM && addonM[1].trim() !== "不加購" ? addonM[1].trim() : "";
+    const spec = addonM ? specAll.replace(addonM[0], "") + (/雷雕/.test(addon) ? " 雷雕" : "") : specAll;
+    const r = buildShortCode({ "商品名稱": row["商品名稱"], "規格設定": spec, "數量": qty });
     if (!r.unknown) {
-      // 雷雕加購(2026-12-01 使用者指定寫法):規格「加購: 聖誕雷雕-聖誕樹」照原文接在最後,
-      // 【雷雕】胖胖貓(大)黃金+附聖誕帽 加購: 聖誕雷雕-聖誕樹 x1,不然只看到【雷雕】不知道刻哪個圖
-      const laserAddon = (String(row["規格設定"] ?? "").match(/加購[:：]\s*([^,，]*雷雕[^,，]*)/) || [])[1]?.trim();
-      const tail = (rule.extra || "") + (laserAddon ? LINE_LASER_ADDON_MARK + laserAddon : "");
+      const tail = (rule.extra || "") + (addon ? LINE_LASER_ADDON_MARK + addon : "");
       return tail ? r.compact.replace(/ x(\d+)$/, tail + " x$1") : r.compact;
     }
     return buildNoteFull(row);
