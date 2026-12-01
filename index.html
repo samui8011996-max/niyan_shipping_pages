@@ -2618,6 +2618,11 @@
             <div class="help-step-text" style="margin-top:10px;">確認都在 <b>正常區</b> 後,按 <b>單頁全選</b>,再按 <b>列印託運單</b>。</div>
             <img src="help/ship-bc-print.png" alt="正常區:單頁全選 → 列印託運單">
           </div>
+          <div class="help-step">
+            <div class="help-step-title">第十步:印表機設定</div>
+            <div class="help-step-text">按了列印託運單會下載 <b>HotPrint.pdf</b>,<b>從資料夾用 Adobe 打開再印</b>,不要直接在瀏覽器印。印表機、紙張、縮放怎麼設,按下面按鈕看。</div>
+            <button type="button" class="btn btn-secondary" style="margin-top:10px;" onclick="closeHelp(); openPrintGuide('printer');">看印表機設定 →</button>
+          </div>
         `
       },
       web: {
@@ -2640,7 +2645,7 @@
           </div>
           <div class="help-step">
             <div class="help-step-title">第四步:黑貓匯入並列印託運單</div>
-            <div class="help-step-text">黑貓後台:<b>物流 → 線上印單 → 多筆匯入</b>,選剛下載的黑貓出貨表 → <b>送出</b> → 正常區 <b>單頁全選</b> → <b>列印託運單</b>。HotPrint.pdf 從資料夾用 Adobe 開來印(印表機設定看小助手貓的「印單教學」)。</div>
+            <div class="help-step-text">黑貓後台:<b>物流 → 線上印單 → 多筆匯入</b>,選剛下載的黑貓出貨表 → <b>送出</b> → 正常區 <b>單頁全選</b> → <b>列印託運單</b>。HotPrint.pdf 從資料夾用 Adobe 開來印(<a href="#" onclick="closeHelp(); openPrintGuide('printer'); return false;">看印表機設定</a>)。</div>
           </div>
           <div class="help-step">
             <div class="help-step-title">第五步:記下託運單號</div>
