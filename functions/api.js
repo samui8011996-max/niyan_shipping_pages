@@ -1083,11 +1083,11 @@ async function ensureCakeTable(DB) {
     try { await DB.prepare('ALTER TABLE cake_orders ADD COLUMN ' + col).run(); }
     catch (e) { if (!/duplicate column/i.test(String(e.message || e))) throw e; }
   }
+  await DB.prepare('CREATE INDEX IF NOT EXISTS cake_orders_oid ON cake_orders ("訂單編號")').run();
   _cakeReady = true;
 }
 
 async function handleAddCakeOrders(env, body) {
-  await DB.prepare('CREATE INDEX IF NOT EXISTS cake_orders_oid ON cake_orders ("訂單編號")').run();
   const DB = requireDb(env);
   await ensureCakeTable(DB);
   const rows = Array.isArray(body.rows) ? body.rows : [];
@@ -1135,10 +1135,6 @@ async function handleSetCakeTracking(env, body) {
   return json({ ok: true, count });
 }
 
-// body.keys = [鍵值, ...]
-async function handleDeleteCakeOrders(env, body) {
-  const DB = requireDb(env);
-  await ensureCakeTable(DB);
 // ---- 起士試算表重複檢查的第二道(2026-12-02)----
 // 第一道是瀏覽器讀起士試算表的訂單編號;第二道是這裡:按「複製成試算表格式」複製成功就記「已複製時間」,
 // 下次複製前先問 D1,記過的訂單整張不再複製(就算起士試算表讀不到、分頁名稱打錯也擋得住)。
@@ -1180,6 +1176,10 @@ async function handleMarkCakeCopied(env, body) {
   return json({ ok: true, count: stmts.length });
 }
 
+// body.keys = [鍵值, ...]
+async function handleDeleteCakeOrders(env, body) {
+  const DB = requireDb(env);
+  await ensureCakeTable(DB);
   const keys = (Array.isArray(body.keys) ? body.keys : []).map(k => String(k || '').trim()).filter(Boolean);
   if (!keys.length) return json({ ok: false, error: '沒有勾選要刪的訂單' });
   await DB.batch(keys.map(k => DB.prepare('DELETE FROM cake_orders WHERE "鍵值"=?').bind(k)));
