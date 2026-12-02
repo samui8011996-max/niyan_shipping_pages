@@ -77,6 +77,9 @@ export async function onRequestPost(context) {
       case 'getCakeOrders':     return await handleGetCakeOrders(env);
       case 'deleteCakeOrders':  return await handleDeleteCakeOrders(env, body);   // 字卡視窗勾選刪除
       case 'setCakeTracking':   return await handleSetCakeTracking(env, body);    // LINE 回填時記物流單號
+      // 起士試算表貼上前的第二道檢查:D1 記錄哪些蛋糕單已經複製過(2026-12-02,絕對不能重複出單)
+      case 'checkCakeCopied':   return await handleCheckCakeCopied(env, body);
+      case 'markCakeCopied':    return await handleMarkCakeCopied(env, body);
       // 小遊戲留的 Email(game 資料庫 game_leads)：要密碼 LEADS_KEY，只讀不寫
       case 'getGameLeads':      return await handleGetGameLeads(env, body);
       case 'getLaserParams':    return await handleGetLaserParams(env);           // 雷雕網站的功率/速度參考表
@@ -1075,7 +1078,8 @@ async function ensureCakeTable(DB) {
   ).run();
   // 2026-11-18 加:物流單號(LINE 回填時順便記)。舊表沒有這兩欄就補上 —— 一律都跑,
   // 不能綁在「這次有沒有用到」上(注意明細那次的教訓:沒補到欄位,INSERT/SELECT 直接炸)
-  for (const col of ['"物流單號" TEXT', '"回填時間" TEXT']) {
+  // 2026-12-02 加:已複製時間(按「複製成試算表格式」貼給起士的時間,台灣時間),重複出單的第二道檢查
+  for (const col of ['"物流單號" TEXT', '"回填時間" TEXT', '"已複製時間" TEXT']) {
     try { await DB.prepare('ALTER TABLE cake_orders ADD COLUMN ' + col).run(); }
     catch (e) { if (!/duplicate column/i.test(String(e.message || e))) throw e; }
   }
@@ -1083,6 +1087,7 @@ async function ensureCakeTable(DB) {
 }
 
 async function handleAddCakeOrders(env, body) {
+  await DB.prepare('CREATE INDEX IF NOT EXISTS cake_orders_oid ON cake_orders ("訂單編號")').run();
   const DB = requireDb(env);
   await ensureCakeTable(DB);
   const rows = Array.isArray(body.rows) ? body.rows : [];
@@ -1134,6 +1139,47 @@ async function handleSetCakeTracking(env, body) {
 async function handleDeleteCakeOrders(env, body) {
   const DB = requireDb(env);
   await ensureCakeTable(DB);
+// ---- 起士試算表重複檢查的第二道(2026-12-02)----
+// 第一道是瀏覽器讀起士試算表的訂單編號;第二道是這裡:按「複製成試算表格式」複製成功就記「已複製時間」,
+// 下次複製前先問 D1,記過的訂單整張不再複製(就算起士試算表讀不到、分頁名稱打錯也擋得住)。
+// body.orderIds = [訂單編號…] → { ok, copied: [{ orderId, copiedAt }] }
+async function handleCheckCakeCopied(env, body) {
+  const DB = requireDb(env);
+  await ensureCakeTable(DB);
+  const ids = [...new Set((Array.isArray(body.orderIds) ? body.orderIds : []).map(x => String(x || '').trim()).filter(Boolean))];
+  const copied = new Map();
+  for (let i = 0; i < ids.length; i += 90) {   // D1 一句最多 100 個參數
+    const part = ids.slice(i, i + 90);
+    const rs = await DB.prepare(
+      'SELECT "訂單編號", MIN("已複製時間") AS t FROM cake_orders WHERE "已複製時間" IS NOT NULL AND "訂單編號" IN (' +
+      part.map(() => '?').join(',') + ') GROUP BY "訂單編號"'
+    ).bind(...part).all();
+    (rs.results || []).forEach(r => copied.set(r['訂單編號'], r.t));
+  }
+  return json({ ok: true, copied: [...copied].map(([orderId, copiedAt]) => ({ orderId, copiedAt })) });
+}
+
+// 複製成功後呼叫。body.rows = buildCakeRows 的格式 [{ key, orderId, item, qty, date }]
+// 還沒按過「上傳」的單也一起寫進來;已經記過時間的不覆蓋(留第一次複製的時間)
+async function handleMarkCakeCopied(env, body) {
+  const DB = requireDb(env);
+  await ensureCakeTable(DB);
+  const rows = Array.isArray(body.rows) ? body.rows : [];
+  const now = "datetime('now','+8 hours')";
+  const stmts = [];
+  for (const r of rows) {
+    const key = String(r.key || '').trim();
+    if (!key) continue;
+    stmts.push(DB.prepare(
+      'INSERT INTO cake_orders ("鍵值","訂單編號","品項","數量","日期","建立時間","已複製時間") ' +
+      "VALUES (?,?,?,?,?,datetime('now')," + now + ") " +
+      'ON CONFLICT("鍵值") DO UPDATE SET "已複製時間"=COALESCE(cake_orders."已複製時間", excluded."已複製時間")'
+    ).bind(key, String(r.orderId || ''), String(r.item || ''), parseInt(r.qty, 10) || 1, String(r.date || '')));
+  }
+  if (stmts.length) await DB.batch(stmts);
+  return json({ ok: true, count: stmts.length });
+}
+
   const keys = (Array.isArray(body.keys) ? body.keys : []).map(k => String(k || '').trim()).filter(Boolean);
   if (!keys.length) return json({ ok: false, error: '沒有勾選要刪的訂單' });
   await DB.batch(keys.map(k => DB.prepare('DELETE FROM cake_orders WHERE "鍵值"=?').bind(k)));

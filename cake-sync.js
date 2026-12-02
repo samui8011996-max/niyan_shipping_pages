@@ -135,55 +135,220 @@ function buildCakeSheet(rows, opts = {}) {
   return { tsv, rows: keep, dup, multi };
 }
 
-// 讀起士試算表的「訂單編號」欄(G 欄),只拿編號、不拿個資;瀏覽器直接讀(試算表是公開檢視),不經伺服器
-const CAKE_SHEET_ID_URL = "https://docs.google.com/spreadsheets/d/1omoym5muBdAYd4gBmAvwt5vtUoOoaV_ZPXk7HdJvsjk/gviz/tq?tqx=out:csv&gid=0&tq=" + encodeURIComponent("select G");
+// ---- 讀起士試算表(2026-12-02 改寫)----
+// 起士試算表一個月一張分頁,名稱是民國年.月(「115.11」「115.12」),新的月份放最前面,還有一張「庫存(請勿編輯)」。
+// 以前只讀 gid=0(=11 月分頁),12 月分頁開了以後 12 月貼過的單對不到 → 重複貼(使用者 2026-12-02)。
+// 使用者:以後還會有其他月份,不要再有類似的錯 → 現在的讀法:
+//   1. 從第一個月(115.11)一路讀到下個月,每個月都用分頁名稱讀(1~9 月「116.1」「116.01」兩種寫法都試)
+//   2. 另外再讀第一張分頁(不指定名稱),就算最新那張名稱打錯也讀得到
+//   3. gviz 找不到分頁名稱時不會報錯,會默默回第一張分頁 → 用「內容跟第一張一樣、拋單日期也不是那個月」判斷成找不到,
+//      過去的月份找不到就在畫面上警告(那個月的單沒檢查到),不假裝沒問題
+// 只讀 A 拋單日期、C 宅配單號、G 訂單編號,不讀個資;瀏覽器直接讀(試算表是公開檢視),不經伺服器
+const CAKE_SHEET_GVIZ = "https://docs.google.com/spreadsheets/d/1omoym5muBdAYd4gBmAvwt5vtUoOoaV_ZPXk7HdJvsjk/gviz/tq?tqx=out:csv";
+const CAKE_SHEET_FIRST_MONTH = [2026, 11];   // 起士試算表第一個月份分頁(115.11)
 
-async function fetchCakeSheetIds() {
-  const res = await fetch(CAKE_SHEET_ID_URL + "&_=" + Date.now(), { cache: "no-store" });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  const lines = (await res.text()).split(/\r?\n/).map(s => s.replace(/^"|"$/g, "").trim());
-  // 欄位被搬動的話 G 欄就不是訂單編號了,這時候寧可說檢查不了,也不要假裝沒有重複
-  if (lines[0] !== "訂單編號") throw new Error("起士試算表的 G 欄不是「訂單編號」,欄位可能被搬動了");
-  return new Set(lines.slice(1).filter(Boolean));
+// 回傳 [{ y, m, label:"115.12", names:["115.12"] }, …],從第一個月到 now 的下個月
+function cakeSheetMonths(now = new Date()) {
+  const out = [];
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  for (let d = new Date(CAKE_SHEET_FIRST_MONTH[0], CAKE_SHEET_FIRST_MONTH[1] - 1, 1); d <= end; d.setMonth(d.getMonth() + 1)) {
+    const y = d.getFullYear(), m = d.getMonth() + 1, roc = y - 1911;
+    const names = [`${roc}.${m}`];
+    if (m < 10) names.push(`${roc}.0${m}`);
+    out.push({ y, m, label: `${roc}.${m}`, names });
+  }
+  return out;
 }
 
-// 「複製成試算表格式」:先對起士試算表,已經在上面的訂單挑出來不複製,結果寫在卡片下面
-async function copyCakeSheet(btn) {
+// 簡單的 CSV 解析(格子裡可能有換行,例如 A 欄表頭)
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell.trim()); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell.trim()); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell.trim()); rows.push(row); }
+  return rows.filter(r => r.some(Boolean));
+}
+
+async function fetchCakeTab(name) {
+  const url = CAKE_SHEET_GVIZ + (name ? "&sheet=" + encodeURIComponent(name) : "") +
+    "&tq=" + encodeURIComponent("select G, C, A") + "&_=" + Date.now();
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`${name || "第一張"}分頁 HTTP ${res.status}`);
+  return await res.text();
+}
+
+// 讀全部月份分頁。回傳 { rows:[[訂單編號, 宅配單號], …], missing:["115.10", …](過去月份找不到的分頁) }
+// 表頭不對(G 欄不是訂單編號、C 欄不是宅配單號)直接丟錯:寧可說檢查不了,也不要假裝沒有重複
+async function fetchCakeSheetAll(now = new Date()) {
+  const months = cakeSheetMonths(now);
+  const names = [null, ...months.flatMap(x => x.names)];
+  const texts = await Promise.all(names.map(fetchCakeTab));
+  const byName = new Map(names.map((n, i) => [n, texts[i]]));
+  const firstText = byName.get(null);
+
+  const rows = [];
+  const useText = (text, label) => {
+    const aoa = parseCsv(text);
+    const h = aoa[0] || [];
+    if (h[0] !== "訂單編號" || !String(h[1] || "").includes("宅配單號")) {
+      throw new Error(`起士試算表「${label}」分頁的欄位變了(G 欄應該是訂單編號、C 欄是宅配單號)`);
+    }
+    aoa.slice(1).forEach(r => rows.push([r[0] || "", r[1] || ""]));
+    return aoa.slice(1);
+  };
+  useText(firstText, "第一張");
+
+  const missing = [];
+  const curKey = now.getFullYear() * 12 + now.getMonth() + 1;
+  months.forEach(mo => {
+    const found = mo.names.some(n => {
+      const text = byName.get(n);
+      if (text !== firstText) { useText(text, n); return true; }
+      // 內容跟第一張一樣:可能它就是第一張,也可能是找不到被換成第一張 → 看拋單日期是不是這個月
+      return parseCsv(text).slice(1).some(r => String(r[2] || "").startsWith(mo.m + "/"));
+    });
+    if (!found && mo.y * 12 + mo.m < curKey) missing.push(mo.label);
+  });
+  return { rows, missing };
+}
+
+// 已經在起士試算表上的訂單編號(全部月份)
+async function fetchCakeSheetIds() {
+  const { rows, missing } = await fetchCakeSheetAll();
+  const ids = new Set(rows.map(r => r[0]).filter(Boolean));
+  ids.missing = missing;
+  return ids;
+}
+
+// 「複製成試算表格式」:兩道重複檢查都過了才複製(使用者 2026-12-02:絕對不能重複出單)
+//   第一道:讀起士試算表全部月份分頁的訂單編號(fetchCakeSheetIds)
+//   第二道:問 D1 哪些訂單已經按過複製(checkCakeCopied;複製成功時 markCakeCopied 記時間)
+//   任何一張單在其中一邊有記錄,整張單都不複製。檢查失敗就不複製,要硬複製得自己再按、再確認一次。
+//   「D1 記過、起士表上卻找不到」可能是複製了還沒貼、或被刪掉 → 也擋,列出來讓人確認後才能重新複製
+let cakeForceIds = new Set();   // 使用者確認「這幾張真的沒貼上」要重新複製的訂單編號(複製成功就清掉)
+
+async function cakeApi(payload) {
+  const res = await fetch(getGsUrl(), {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "未知錯誤");
+  return data;
+}
+
+// 回傳 Map<訂單編號, 第一次複製時間>
+async function fetchCakeCopied(orderIds) {
+  const data = await cakeApi({ action: "checkCakeCopied", orderIds });
+  return new Map((data.copied || []).map(x => [String(x.orderId), x.copiedAt || ""]));
+}
+
+async function copyCakeSheet(btn, force = false) {
   const note = document.getElementById("cakeSheetNote");
   const orig = btn.dataset.label || (btn.dataset.label = btn.textContent);
+  const show = msgs => { if (note) { note.innerHTML = msgs.join(""); note.hidden = false; } };
+  const idOf = x => String(x["訂單編號"] ?? "").trim();
   btn.disabled = true;
   btn.textContent = "檢查重複中…";
-  let ids = null, err = "";
-  try { ids = await fetchCakeSheetIds(); } catch (e) { err = e.message; console.warn("[星座貓X蛋糕] 讀起士試算表失敗", e); }
-  const r = buildCakeSheet(loadedRows || [], { skipIds: ids || new Set() });
-  const msgs = [];
-  if (err) msgs.push(`<div class="cake-note-warn">⚠ 沒辦法讀起士的試算表(${escapeHtml(err)}),<b>這次沒有檢查重複</b>,貼之前請自己對一下訂單編號</div>`);
-  if (r.dup.length) {
-    const dupIds = [...new Set(r.dup.map(x => String(x["訂單編號"]).trim()))];
-    msgs.push(`<div class="cake-note-dup">已經在起士試算表上、這次沒有複製(${dupIds.length} 張單):</div>` +
-      dupIds.map(id => {
-        const items = r.dup.filter(x => String(x["訂單編號"]).trim() === id).map(x => `${cakeItemLabel(x).replace(CAKE_CATEGORY + " 規格:", "")} x${cakeQty(x)}`);
-        return `<div class="cake-note-row">${escapeHtml(id)} ${escapeHtml(r.dup.find(x => String(x["訂單編號"]).trim() === id)["收件人姓名"] || "")} — ${escapeHtml(items.join("、"))}</div>`;
-      }).join(""));
-  }
-  if (r.multi.length) msgs.push(`<div class="cake-note-warn">同一張單有好幾個蛋糕,訂單編號會出現在好幾列:${r.multi.map(escapeHtml).join("、")}</div>`);
+  try {
+    const cakeRows = (loadedRows || []).filter(isCakeRow);
+    const orderIds = [...new Set(cakeRows.map(idOf).filter(Boolean))];
+    const [sheetRes, d1Res] = await Promise.allSettled([fetchCakeSheetIds(), fetchCakeCopied(orderIds)]);
+    const errs = [];
+    if (sheetRes.status === "rejected") errs.push(`讀不到起士試算表(${sheetRes.reason.message})`);
+    if (d1Res.status === "rejected") errs.push(`D1 查不到複製記錄(${d1Res.reason.message})`);
+    errs.forEach(e => console.warn("[星座貓X蛋糕] 重複檢查失敗:", e));
+    if (errs.length && !force) {
+      show([`<div class="cake-note-warn">⚠ 重複檢查沒做完,<b>這次沒有複製</b>:${errs.map(escapeHtml).join(";")}。等一下再按一次。</div>`,
+        `<div class="cake-note-row"><button type="button" class="cake-note-btn" onclick="cakeForceCopy()">真的很急:不完整檢查也要複製</button></div>`]);
+      return;
+    }
 
-  if (!r.rows.length) {
-    msgs.unshift(`<div class="cake-note-ok">沒有新的蛋糕單要貼,全部都已經在起士試算表上了</div>`);
-    btn.textContent = orig;
-  } else {
+    const sheetIds = sheetRes.status === "fulfilled" ? sheetRes.value : new Set();
+    const copied = d1Res.status === "fulfilled" ? d1Res.value : new Map();
+    const skip = new Set([...sheetIds, ...copied.keys()].filter(id => !cakeForceIds.has(id)));
+    const r = buildCakeSheet(loadedRows || [], { skipIds: skip });
+
+    const msgs = [];
+    if (errs.length) msgs.push(`<div class="cake-note-warn">⚠ 這次<b>只做了部分檢查</b>(${errs.map(escapeHtml).join(";")}),貼之前請自己對一下訂單編號</div>`);
+    if (sheetIds.missing && sheetIds.missing.length) {
+      msgs.push(`<div class="cake-note-warn">⚠ 起士試算表找不到這些月份的分頁:<b>${sheetIds.missing.map(escapeHtml).join("、")}</b>(分頁名稱要寫成「民國年.月」,例如 115.12),那幾個月只靠 D1 記錄檢查</div>`);
+    }
+    const listIds = ids => ids.map(id => {
+      const items = r.dup.filter(x => idOf(x) === id).map(x => `${cakeItemLabel(x).replace(CAKE_CATEGORY + " 規格:", "")} x${cakeQty(x)}`);
+      const when = copied.get(id) ? `(${escapeHtml(copied.get(id).slice(5, 16))} 複製過)` : "";
+      return `<div class="cake-note-row">${escapeHtml(id)} ${escapeHtml(r.dup.find(x => idOf(x) === id)["收件人姓名"] || "")} — ${escapeHtml(items.join("、"))} ${when}</div>`;
+    }).join("");
+    const dupIds = [...new Set(r.dup.map(idOf))];
+    const onSheet = dupIds.filter(id => sheetIds.has(id));
+    const d1Only = dupIds.filter(id => !sheetIds.has(id));
+    // 擋掉的只留一行(點開才看明細),主要顯示這次複製的新訂單(使用者 2026-12-02)
+    if (onSheet.length) msgs.push(`<details class="cake-note-skip"><summary>另有 ${onSheet.length} 張單已經在起士試算表上,已略過</summary>${listIds(onSheet)}</details>`);
+    if (d1Only.length) {
+      msgs.push(`<div class="cake-note-warn">⚠ 我們的記錄(D1)顯示已經複製過、但起士試算表上找不到(${d1Only.length} 張單),<b>這次沒有複製</b>。可能是複製了還沒貼,或被刪掉了,請先到起士試算表確認:</div>` + listIds(d1Only) +
+        `<div class="cake-note-row"><button type="button" class="cake-note-btn" onclick='cakeRecopy(${escapeHtml(JSON.stringify(d1Only))})'>確認起士表上真的沒有,重新複製這幾張</button></div>`);
+    }
+    if (r.multi.length) msgs.push(`<div class="cake-note-warn">同一張單有好幾個蛋糕,訂單編號會出現在好幾列:${r.multi.map(escapeHtml).join("、")}</div>`);
+
+    if (!r.rows.length) {
+      msgs.unshift(`<div class="cake-note-ok">沒有新的蛋糕單要貼</div>`);
+      show(msgs);
+      return;
+    }
     try {
       await navigator.clipboard.writeText(r.tsv);
-      msgs.unshift(`<div class="cake-note-ok">✓ 已複製 ${r.rows.length} 列,到起士試算表點 A 欄第一個空白格貼上</div>`);
-      btn.textContent = "✓ 已複製";
     } catch (e) {
       msgs.unshift(`<div class="cake-note-warn">複製失敗(${escapeHtml(e.message)}),再按一次試試</div>`);
-      btn.textContent = orig;
+      show(msgs);
+      return;
     }
-    setTimeout(() => { btn.textContent = orig; }, 1500);
+    cakeForceIds.clear();
+    btn.textContent = "✓ 已複製";
+    const newList = r.rows.map(x => `<div class="cake-note-row">${escapeHtml(idOf(x))} ${escapeHtml(x["收件人姓名"] || "")} — ${escapeHtml(cakeItemLabel(x).replace(CAKE_CATEGORY + " 規格:", ""))} x${cakeQty(x)}</div>`).join("");
+    msgs.unshift(`<div class="cake-note-ok">✓ 已複製 ${r.rows.length} 列新訂單,到起士試算表點 A 欄第一個空白格貼上:</div>` + newList);
+    // 記到 D1:下次再按就會被第二道檢查擋下來
+    try {
+      await cakeApi({ action: "markCakeCopied", rows: buildCakeRows(r.rows, todayStr("/")) });
+    } catch (e) {
+      console.warn("[星座貓X蛋糕] D1 記錄複製失敗", e);
+      msgs.push(`<div class="cake-note-warn">⚠ D1 沒有記到這次複製(${escapeHtml(e.message)}),貼完以後下次只剩起士試算表一道檢查</div>`);
+    }
+    show(msgs);
+    await new Promise(ok => setTimeout(ok, 1500));
+  } finally {
+    btn.textContent = orig;
+    btn.disabled = false;
   }
-  btn.disabled = false;
-  if (note) { note.innerHTML = msgs.join(""); note.hidden = false; }
+}
+
+function cakeCopyBtn() {
+  return document.querySelector('[onclick^="copyCakeSheet"]');
+}
+
+function cakeForceCopy() {
+  if (!confirm("重複檢查沒做完,複製的資料可能有已經貼過的單。\n確定要複製?貼之前請自己對一下訂單編號。")) return;
+  const btn = cakeCopyBtn();
+  if (btn) copyCakeSheet(btn, true);
+}
+
+function cakeRecopy(ids) {
+  if (!confirm(`確定起士試算表上「真的沒有」這 ${ids.length} 張單?\n${ids.join("\n")}\n\n按確定會把它們重新複製,貼錯就會重複出單。`)) return;
+  ids.forEach(id => cakeForceIds.add(String(id)));
+  const btn = cakeCopyBtn();
+  if (btn) copyCakeSheet(btn);
 }
 
 // 統計字卡 → 讀 D1 的清單,按月份分頁(新的月份在前面),可以下載 Excel(每個月一張工作表)
@@ -335,23 +500,15 @@ async function deleteCheckedCakes() {
 //   - 2026-11-20 使用者:單號不用記到 D1、貓咪秘書也不要提醒(廠商自己會提醒),那兩段已拿掉
 // 只讀 G 欄訂單編號 + C 欄宅配單號,不讀個資;瀏覽器直接讀(試算表是公開檢視),不經伺服器
 // ===================================================================
-const CAKE_SHEET_TRACK_URL = "https://docs.google.com/spreadsheets/d/1omoym5muBdAYd4gBmAvwt5vtUoOoaV_ZPXk7HdJvsjk/gviz/tq?tqx=out:csv&gid=0&tq=" + encodeURIComponent("select G, C");
-
-// 回傳 Map<訂單編號, 物流單號>,只放起士已經填了單號的
+// 回傳 Map<訂單編號, 物流單號>,只放起士已經填了單號的(全部月份分頁)
 async function fetchCakeSheetTracking() {
-  const res = await fetch(CAKE_SHEET_TRACK_URL + "&_=" + Date.now(), { cache: "no-store" });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  const lines = (await res.text()).split(/\r?\n/).filter(Boolean)
-    .map(l => (l.match(/"((?:[^"]|"")*)"/g) || []).map(c => c.slice(1, -1).replace(/""/g, '"').trim()));
-  const [h = []] = lines;
-  if (h[0] !== "訂單編號" || !String(h[1] || "").includes("宅配單號")) {
-    throw new Error("起士試算表的欄位變了(G 欄應該是訂單編號、C 欄是宅配單號)");
-  }
+  const { rows, missing } = await fetchCakeSheetAll();
+  if (missing.length) console.warn("[起士試算表] 找不到分頁:", missing);
   const map = new Map();
-  lines.slice(1).forEach(([id, t]) => { if (id && t) map.set(id, t.replace(/\.0$/, "")); });
+  rows.forEach(([id, t]) => { if (id && t) map.set(id, t.replace(/\.0$/, "")); });
   return map;
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { cakeItemLabel, buildCakeRows, buildCakeSheet };
+  module.exports = { cakeItemLabel, buildCakeRows, buildCakeSheet, cakeSheetMonths, parseCsv };
 }
