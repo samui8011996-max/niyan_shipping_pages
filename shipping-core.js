@@ -413,7 +413,8 @@ function renderStats(s) {
   {
     const n = Array.isArray(loadedRows) ? loadedRows.filter(isCakeRow).length : 0;
     if (n) blocks.push({ title: "星座貓X蛋糕", cls: "cake",
-      lines: [`今天 ${n} 筆蛋糕單,按右邊「複製成試算表格式」貼到起士試算表`],
+      // 先顯示「檢查重複中」,畫好以後 refreshCakeBlockCount 對起士試算表 + D1,只算新的(使用者 2026-12-02)
+      lines: ["檢查重複中…"], bodyId: "cakeBlockBody",
       extra: { label: "複製成試算表格式", onclick: "copyCakeSheet(this)",
                title: "會先對起士試算表,已經在上面的訂單不會複製" },
       noCopy: true, noteId: "cakeSheetNote" });
@@ -439,10 +440,11 @@ function renderStats(s) {
           </div>
           ${b.noteId ? `<div class="vendor-block-note" id="${b.noteId}" hidden></div>` : ""}
           ${b.noteHtml ? `<div class="vendor-block-note">${b.noteHtml}</div>` : ""}
-          <div class="vendor-block-body">${bodyHtml}</div>
+          <div class="vendor-block-body"${b.bodyId ? ` id="${b.bodyId}"` : ""}>${bodyHtml}</div>
         </div>
       `;
     }).join("");
+    if (typeof refreshCakeBlockCount === "function") refreshCakeBlockCount();
   }
 }
 

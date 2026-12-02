@@ -232,6 +232,43 @@ async function fetchCakeSheetIds() {
   return ids;
 }
 
+// 兩道重複檢查(起士試算表 + D1)同時跑。載入訂單時卡片先過濾一次、按複製時再檢查一次都用這個
+async function cakeRunChecks() {
+  const orderIds = [...new Set((loadedRows || []).filter(isCakeRow).map(x => String(x["訂單編號"] ?? "").trim()).filter(Boolean))];
+  const [sheetRes, d1Res] = await Promise.allSettled([fetchCakeSheetIds(), fetchCakeCopied(orderIds)]);
+  const errs = [];
+  if (sheetRes.status === "rejected") errs.push(`讀不到起士試算表(${sheetRes.reason.message})`);
+  if (d1Res.status === "rejected") errs.push(`D1 查不到複製記錄(${d1Res.reason.message})`);
+  return { sheetRes, d1Res, errs };
+}
+
+function cakeFilter(sheetRes, d1Res) {
+  const sheetIds = sheetRes.status === "fulfilled" ? sheetRes.value : new Set();
+  const copied = d1Res.status === "fulfilled" ? d1Res.value : new Map();
+  const skip = new Set([...sheetIds, ...copied.keys()].filter(id => !cakeForceIds.has(id)));
+  return { sheetIds, copied, r: buildCakeSheet(loadedRows || [], { skipIds: skip }) };
+}
+
+// 卡片上的「今天 N 筆」:載入訂單後先過濾掉已經貼過的,只算新的(使用者 2026-12-02:一開始就要先過濾)
+let cakeCountToken = 0;
+async function refreshCakeBlockCount() {
+  const el = document.getElementById("cakeBlockBody");
+  if (!el) return;
+  const token = ++cakeCountToken;
+  el.textContent = "檢查重複中…";
+  const { sheetRes, d1Res, errs } = await cakeRunChecks();
+  if (token !== cakeCountToken || !document.body.contains(el)) return;   // 中間又載入了別的訂單表
+  if (errs.length) {
+    errs.forEach(e => console.warn("[星座貓X蛋糕] 卡片重複檢查失敗:", e));
+    el.textContent = "重複檢查失敗,還不知道有幾筆新單,按右邊「複製成試算表格式」會再檢查一次";
+    return;
+  }
+  const n = cakeFilter(sheetRes, d1Res).r.rows.length;
+  el.innerHTML = n
+    ? `今天 <span style="font-size:18px;font-weight:800;color:#D81B60">${n}</span> 筆新蛋糕單,按右邊「複製成試算表格式」貼到起士試算表`
+    : "今天沒有新的蛋糕單要貼";
+}
+
 // 「複製成試算表格式」:兩道重複檢查都過了才複製(使用者 2026-12-02:絕對不能重複出單)
 //   第一道:讀起士試算表全部月份分頁的訂單編號(fetchCakeSheetIds)
 //   第二道:問 D1 哪些訂單已經按過複製(checkCakeCopied;複製成功時 markCakeCopied 記時間)
@@ -264,12 +301,7 @@ async function copyCakeSheet(btn, force = false) {
   btn.disabled = true;
   btn.textContent = "檢查重複中…";
   try {
-    const cakeRows = (loadedRows || []).filter(isCakeRow);
-    const orderIds = [...new Set(cakeRows.map(idOf).filter(Boolean))];
-    const [sheetRes, d1Res] = await Promise.allSettled([fetchCakeSheetIds(), fetchCakeCopied(orderIds)]);
-    const errs = [];
-    if (sheetRes.status === "rejected") errs.push(`讀不到起士試算表(${sheetRes.reason.message})`);
-    if (d1Res.status === "rejected") errs.push(`D1 查不到複製記錄(${d1Res.reason.message})`);
+    const { sheetRes, d1Res, errs } = await cakeRunChecks();
     errs.forEach(e => console.warn("[星座貓X蛋糕] 重複檢查失敗:", e));
     if (errs.length && !force) {
       show([`<div class="cake-note-warn">⚠ 重複檢查沒做完,<b>這次沒有複製</b>:${errs.map(escapeHtml).join(";")}。等一下再按一次。</div>`,
@@ -277,10 +309,7 @@ async function copyCakeSheet(btn, force = false) {
       return;
     }
 
-    const sheetIds = sheetRes.status === "fulfilled" ? sheetRes.value : new Set();
-    const copied = d1Res.status === "fulfilled" ? d1Res.value : new Map();
-    const skip = new Set([...sheetIds, ...copied.keys()].filter(id => !cakeForceIds.has(id)));
-    const r = buildCakeSheet(loadedRows || [], { skipIds: skip });
+    const { sheetIds, copied, r } = cakeFilter(sheetRes, d1Res);
 
     const msgs = [];
     if (errs.length) msgs.push(`<div class="cake-note-warn">⚠ 這次<b>只做了部分檢查</b>(${errs.map(escapeHtml).join(";")}),貼之前請自己對一下訂單編號</div>`);
@@ -327,6 +356,7 @@ async function copyCakeSheet(btn, force = false) {
     // 記到 D1:下次再按就會被第二道檢查擋下來
     try {
       await cakeApi({ action: "markCakeCopied", rows: buildCakeRows(r.rows, todayStr("/")) });
+      refreshCakeBlockCount();   // 卡片上的新單數跟著更新
     } catch (e) {
       console.warn("[星座貓X蛋糕] D1 記錄複製失敗", e);
       msgs.push(`<div class="cake-note-warn">⚠ D1 沒有記到這次複製(${escapeHtml(e.message)}),貼完以後下次只剩起士試算表一道檢查</div>`);
