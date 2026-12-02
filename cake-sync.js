@@ -318,9 +318,12 @@ async function copyCakeSheet(btn, force = false) {
     cakeForceIds.clear();
     btn.textContent = "✓ 已複製";
     // 這次複製的新訂單:訂單編號、姓名、地址(個資只在這個瀏覽器顯示,不送出去;使用者 2026-12-02)
-    const newList = `<div class="cake-note-list">` + r.rows.map(x =>
-      `<span>${escapeHtml(idOf(x))}</span><span>${escapeHtml(x["收件人姓名"] || "")}</span><span>${escapeHtml(x["配送地址"] || "")}</span>`).join("") + `</div>`;
-    msgs.unshift(`<div class="cake-note-ok">✓ 今日新訂單 <span class="cake-note-count">${r.rows.length}</span> 筆,已複製,到起士試算表點 A 欄第一個空白格貼上</div>` + newList);
+    // 樣式直接寫在元素上:index.html 被瀏覽器快取時新 CSS 套不到,會擠成一行(2026-12-02)
+    const cell = (v, w) => `<span style="display:inline-block;min-width:${w};margin-right:16px;vertical-align:top">${escapeHtml(v)}</span>`;
+    const newList = `<div style="margin:6px 0 2px 1em;font-size:13px;line-height:1.8">` + r.rows.map((x, i) =>
+      `<div style="display:block;${i ? "border-top:1px dotted #ddd;" : ""}">` +
+      cell(idOf(x), "13em") + cell(x["收件人姓名"] || "", "5em") + `<span>${escapeHtml(x["配送地址"] || "")}</span></div>`).join("") + `</div>`;
+    msgs.unshift(`<div class="cake-note-ok">✓ 今日新訂單 <span style="font-size:20px;font-weight:800;color:#D81B60;padding:0 2px">${r.rows.length}</span> 筆,已複製,到起士試算表點 A 欄第一個空白格貼上</div>` + newList);
     // 記到 D1:下次再按就會被第二道檢查擋下來
     try {
       await cakeApi({ action: "markCakeCopied", rows: buildCakeRows(r.rows, todayStr("/")) });
