@@ -137,6 +137,21 @@ const SC_SKU_RULES = {
   "niyan_RedGiftBag": { item: "【繽紛精油組】", size: "", style: "金", dropAddons: ["油組"] },
   // 【送禮首選NO.1】胖胖招財招福貓:品名沒寫尺寸,說明寫高度 8cm = 大貓(2026-11-18 對過賣場說明)
   "FAT": { size: "(大)" },
+  // ---- 2026 聖誕檔期(使用者 2026-12-02):禮盒款要讓包貨的人知道「裝聖誕禮盒」,
+  // 大貓要記得附聖誕帽,福袋要印出名稱。prefix 印在最前面、extra 接在加購後面。
+  // 聖誕大貓(大)附聖誕帽 → 胖胖貓(大)黃金+附聖誕帽(跟 LINE 322575749 同寫法)
+  "XMAS26-HAT":      { extra: "+附聖誕帽" },
+  // 一對(小)+原木片 → 【聖誕禮盒】胖胖貓(小)黃一對+木片
+  "XMAS26-PAIR-S":   { prefix: "【聖誕禮盒】", extra: "+木片" },
+  // 清新/芬芳精油禮盒,盒裡的是「聖誕雷雕木片」(圖案隨機),不是一般木片
+  // → 【聖誕禮盒】胖胖貓(小)黃金+佛手柑+聖誕雷雕木片
+  "XMAS26-FRESH":    { prefix: "【聖誕禮盒】", extra: "+聖誕雷雕木片" },
+  "XMAS26-FLORAL":   { prefix: "【聖誕禮盒】", extra: "+聖誕雷雕木片" },
+  // 消波塊+精油(今年新賣場 + 去年的【聖誕節快樂】賣場)→ 【聖誕禮盒】消波塊4.5cm+薰衣草
+  "XMAS26-TETRAPOD": { prefix: "【聖誕禮盒】" },
+  "GIFT-TETRAPOD":   { prefix: "【聖誕禮盒】" },
+  // 聖誕驚奇福袋:沒有規格,只印名稱,讓大家一看就知道是福袋
+  "XMAS26-LUCKYBAG": { item: "【聖誕福袋】", size: "" },
 };
 
 function scSkuRule(row) {
@@ -337,9 +352,9 @@ function buildShortCode(row) {
   let unknown = false;
   let setParts = null;   // 只有【大小貓組】這類組合商品會用到,先宣告讓後面的區塊也拿得到
 
-  if (/雷雕/.test(all)) seg.push("【雷雕】");
-
   const rule = scSkuRule(row);
+  if (rule && rule.prefix) seg.push(rule.prefix);
+  if (/雷雕/.test(all)) seg.push("【雷雕】");
   const itemHit = SC_ITEMS.find(([re]) => re.test(name));
   const item = (rule && rule.item) || (itemHit ? itemHit[1] : scPlainName(name));
   // 有貨號特例就不算認不出來 —— 那是我們自己指定的名字,不是猜的
@@ -481,6 +496,7 @@ function buildShortCode(row) {
   // 單買精油的精油名已經寫在主體裡了,不要再掛一次「+檸檬」
   if (item === "精油") addons = addons.filter(a => !SC_OILS.some(([, n]) => n === a));
   if (addons.length) seg.push("+" + addons.join("+"));
+  if (rule && rule.extra) seg.push(rule.extra);
 
   const qty = Number(row["數量"] ?? 1) || 1;
   const price = Number(String(row["價格"] ?? "").replace(/[^0-9.]/g, "")) || 0;
