@@ -1155,25 +1155,18 @@ async function handleCheckCakeCopied(env, body) {
   return json({ ok: true, copied: [...copied].map(([orderId, copiedAt]) => ({ orderId, copiedAt })) });
 }
 
-// 複製成功後呼叫。body.rows = buildCakeRows 的格式 [{ key, orderId, item, qty, date }]
-// 還沒按過「上傳」的單也一起寫進來;已經記過時間的不覆蓋(留第一次複製的時間)
+// 複製成功後呼叫。body.orderIds = [訂單編號…]
+// 蛋糕單資料只在「上傳」時存(使用者 2026-12-02),這裡只在已經上傳過的單補記複製時間,不新增資料;
+// 還沒上傳就先複製的單不記也不擋,以起士試算表和 D1 為準;回傳 marked = 有記到的訂單編號
 async function handleMarkCakeCopied(env, body) {
   const DB = requireDb(env);
   await ensureCakeTable(DB);
-  const rows = Array.isArray(body.rows) ? body.rows : [];
-  const now = "datetime('now','+8 hours')";
-  const stmts = [];
-  for (const r of rows) {
-    const key = String(r.key || '').trim();
-    if (!key) continue;
-    stmts.push(DB.prepare(
-      'INSERT INTO cake_orders ("鍵值","訂單編號","品項","數量","日期","建立時間","已複製時間") ' +
-      "VALUES (?,?,?,?,?,datetime('now')," + now + ") " +
-      'ON CONFLICT("鍵值") DO UPDATE SET "已複製時間"=COALESCE(cake_orders."已複製時間", excluded."已複製時間")'
-    ).bind(key, String(r.orderId || ''), String(r.item || ''), parseInt(r.qty, 10) || 1, String(r.date || '')));
-  }
-  if (stmts.length) await DB.batch(stmts);
-  return json({ ok: true, count: stmts.length });
+  const ids = [...new Set((Array.isArray(body.orderIds) ? body.orderIds : []).map(x => String(x || '').trim()).filter(Boolean))];
+  if (!ids.length) return json({ ok: true, marked: [] });
+  const res = await DB.batch(ids.map(id => DB.prepare(
+    'UPDATE cake_orders SET "已複製時間"=COALESCE("已複製時間", datetime(' + "'now','+8 hours'" + ')) WHERE "訂單編號"=?'
+  ).bind(id)));
+  return json({ ok: true, marked: ids.filter((_, i) => ((res[i].meta && res[i].meta.changes) || 0) > 0) });
 }
 
 // body.keys = [鍵值, ...]

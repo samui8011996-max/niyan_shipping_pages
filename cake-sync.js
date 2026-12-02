@@ -271,7 +271,7 @@ async function refreshCakeBlockCount() {
 
 // 「複製成試算表格式」:兩道重複檢查都過了才複製(使用者 2026-12-02:絕對不能重複出單)
 //   第一道:讀起士試算表全部月份分頁的訂單編號(fetchCakeSheetIds)
-//   第二道:問 D1 哪些訂單已經按過複製(checkCakeCopied;複製成功時 markCakeCopied 記時間)
+//   第二道:問 D1 哪些已上傳的訂單按過複製(checkCakeCopied;複製時 markCakeCopied 只在已上傳的單記時間)
 //   任何一張單在其中一邊有記錄,整張單都不複製。檢查失敗就不複製,要硬複製得自己再按、再確認一次。
 //   「D1 記過、起士表上卻找不到」可能是複製了還沒貼、或被刪掉 → 也擋,列出來讓人確認後才能重新複製
 let cakeForceIds = new Set();   // 使用者確認「這幾張真的沒貼上」要重新複製的訂單編號(複製成功就清掉)
@@ -353,14 +353,14 @@ async function copyCakeSheet(btn, force = false) {
       `<div style="display:block;${i ? "border-top:1px dotted #ddd;" : ""}">` +
       cell(idOf(x), "13em") + cell(x["收件人姓名"] || "", "5em") + `<span>${escapeHtml(x["配送地址"] || "")}</span></div>`).join("") + `</div>`;
     msgs.unshift(`<div class="cake-note-ok">✓ 今日新訂單 <span style="font-size:20px;font-weight:800;color:#D81B60;padding:0 2px">${r.rows.length}</span> 筆,已複製,到起士試算表點 A 欄第一個空白格貼上</div>` + newList);
-    // 記到 D1:下次再按就會被第二道檢查擋下來
+    // 記複製時間:只記在已經上傳過的單(蛋糕單資料只在「上傳」時存 D1,這裡不新增)。
+    // 還沒上傳就先複製的不記也不擋,以起士試算表和 D1 為準(使用者 2026-12-02)
     try {
-      await cakeApi({ action: "markCakeCopied", rows: buildCakeRows(r.rows, todayStr("/")) });
-      refreshCakeBlockCount();   // 卡片上的新單數跟著更新
+      await cakeApi({ action: "markCakeCopied", orderIds: [...new Set(r.rows.map(idOf).filter(Boolean))] });
     } catch (e) {
-      console.warn("[星座貓X蛋糕] D1 記錄複製失敗", e);
-      msgs.push(`<div class="cake-note-warn">⚠ D1 沒有記到這次複製(${escapeHtml(e.message)}),貼完以後下次只剩起士試算表一道檢查</div>`);
+      console.warn("[星座貓X蛋糕] D1 記錄複製時間失敗", e);
     }
+    refreshCakeBlockCount();   // 卡片上的新單數跟著更新
     show(msgs);
     await new Promise(ok => setTimeout(ok, 1500));
   } finally {
