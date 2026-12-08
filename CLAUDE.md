@@ -36,7 +36,7 @@
 | 貨號 | 印出 |
 |---|---|
 | XMAS26-HAT | `胖胖貓(大)黃金+附聖誕帽 x1` |
-| XMAS26-PAIR-S | `【聖誕禮盒】胖胖貓(小)綠一對+木片 x1` |
+| XMAS26-PAIR-S | `【聖誕禮盒】胖胖貓(小)綠一對+聖誕雷雕木片 x1` |
 | XMAS26-FRESH / FLORAL | `【聖誕禮盒】胖胖貓(小)黃金+甜橙+聖誕雷雕木片 x1` |
 | XMAS26-TETRAPOD / GIFT-TETRAPOD | `【聖誕禮盒】消波塊4.5cm+薰衣草 x1` |
 | XMAS26-LUCKYBAG | `【聖誕福袋】 x1` |
