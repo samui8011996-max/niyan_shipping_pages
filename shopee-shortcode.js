@@ -354,6 +354,8 @@ function buildShortCode(row) {
 
   const rule = scSkuRule(row);
   if (rule && rule.prefix) seg.push(rule.prefix);
+  // 品名有【好運禮盒】(非聖誕版,裝「財福滿盈」招財禮盒)也要印出來,不然跟一般單入分不出來(使用者 2026-12-08)
+  else if (/好運禮盒/.test(name)) seg.push("【好運禮盒】");
   if (/雷雕/.test(all)) seg.push("【雷雕】");
   const itemHit = SC_ITEMS.find(([re]) => re.test(name));
   const item = (rule && rule.item) || (itemHit ? itemHit[1] : scPlainName(name));
