@@ -26,7 +26,7 @@ function laserTypeFor(note) {
   const size = (t.match(/[(（]([小中大])[)）]/) || [])[1] || "";
   // 玻璃球的星座常寫在規格裡、前面沒有「星座:」(「櫻花粉 ♈ 牡羊座」),所以整段找「○○座」(「星座」兩字不算)
   // 貓掌款(2026-11-11 加)不是星座,寫到「貓掌」也算小卡
-  if (t.includes("玻璃球") && (o.zodiac || t.includes("貓掌") || (t.match(/[一-鿿]{2}座/g) || []).some(z => z !== "星座"))) return "星座小卡";
+  if (t.includes("玻璃球")) return "";   // 2026-12-14 起永生花玻璃球不附星座小卡、不用雷雕
   if (t.includes("辦公室")) return (t.includes("一對") ? "辦公室一對" : "辦公室單隻") + (size ? "(" + size + ")" : "");
   if (t.includes("胖胖貓") && t.includes("一對")) return "一對" + size;
   if (t.includes("胖胖招財貓") && !t.includes("招福")) return (o.text ? "雷雕" : "木片") + size;
@@ -34,10 +34,10 @@ function laserTypeFor(note) {
   return "";
 }
 
-// 永生花玻璃球附的星座小卡也要雷雕,但品名沒有「雷雕」兩字(被歸在永生花),要另外挑出來送(使用者 2026-11-11)
+// 2026-12-14 起永生花玻璃球不附星座小卡:只送品類有「雷雕」的訂單
 function isLaserRow(r) {
   if ((r["_類別列表"] || []).includes("雷雕")) return true;
-  return laserTypeFor(r["_備註完整"] ?? r["_備註"] ?? "") === "星座小卡";
+  return false;
 }
 
 function buildLaserRows(rows, date) {
