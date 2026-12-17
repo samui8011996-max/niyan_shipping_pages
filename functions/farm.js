@@ -13,7 +13,7 @@
  * 配送進度：讀黑貓公開的包裹查詢頁(不是正式 API，黑貓改版就會讀不到，讀不到時訂單照常)。
  *   Pages 沒有排程，所以是客人查訂單、或出貨幫手載入農場訂單時才順便查，同一張 30 分鐘最多查一次；
  *   出貨幫手按「重新整理」1 分鐘、客人自己查 5 分鐘。
- *   查到「順利送達」就把 已出貨 改成 已送達。
+ *   待出貨、已出貨的單有填單號就會查：黑貓收到貨 → 已出貨，「順利送達」→ 已送達。填單號的當下也會馬上查一次。
  *
  * 訂單有客人姓名電話地址，沒設 LEADS_KEY 時 list 一律拒絕，不會變成公開。
  * 寄信：下單、出貨、取消、退款會寄信給客人。透過農場 Gmail 的 Apps Script 寄，
@@ -54,6 +54,7 @@ const SHOP_PAGE = 'https://hihifarmhoulong.com/shop.html';
 const DONE = ['已出貨', '已送達', '已取貨', '已取消'];
 const NEED_TRACK = ['已出貨', '已送達'];   // 黑貓宅配的單要有託運單號才能是這些狀態(使用者 2026-12-17)
 const TRACE_GAP = { auto: 30 * 60000, customer: 5 * 60000, button: 60000 };   // 同一張單隔多久才再問黑貓一次
+const OLD_TRACK = '舊單號';                 // 貨態比訂單還早 = 貼到舊單號，不採用，後台會提醒
 const TRACE_DAYS = 60;                    // 超過這麼久的單不再查
 
 const CORS = {
@@ -100,7 +101,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
         if (body.action === 'list') return await list(env.DB, body);
         if (body.action === 'status') return await setStatus(env.DB, body, mail);
-        if (body.action === 'track') return await setTrack(env.DB, body);
+        if (body.action === 'track') return await setTrack(env.DB, body, waitUntil);
         if (body.action === 'sync') return await sync(env.DB, body);
         if (body.action === 'news') return await news(env.DB, body);
         if (body.action === 'sender') return await saveSender(env.DB, body);
@@ -143,11 +144,15 @@ function orderNo() {
   return 'HH' + tw().slice(5, 10).replace('-', '') + [...r].map(n => abc[n % abc.length]).join('');
 }
 
+// 給後台的配送進度
+const traceOf = r => ({
+  status: r['狀態'], trace: r['物流狀態'] === OLD_TRACK ? '' : r['物流狀態'] || '', traceTime: r['物流時間'] || '', trackOld: r['物流狀態'] === OLD_TRACK,
+});
 const publicOrder = r => ({
   no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']].name, atm: !!PAYS[r['付款方式']].atm,
   ship: PAYS[r['付款方式']].home ? 'home' : 'pickup', shipName: PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨', status: r['狀態'],
   items: JSON.parse(r['品項']), total: r['總額'],
-  last5: r['後五碼'] || '', track: r['託運單號'] || '', trace: r['物流狀態'] || '', traceTime: r['物流時間'] || '', time: r['建立時間'],
+  last5: r['後五碼'] || '', track: r['託運單號'] || '', trace: traceOf(r).trace, traceTime: traceOf(r).trace ? r['物流時間'] : '', time: r['建立時間'],
   bank: PAYS[r['付款方式']].atm && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
   canCancel: CAN_CANCEL.includes(r['狀態']),
 });
@@ -274,23 +279,25 @@ async function readTcat(no) {
   return cells[0] && /^\d{4}\/\d\d\/\d\d \d\d:\d\d$/.test(cells[1]) ? { state: cells[0].slice(0, 30), time: cells[1] } : null;
 }
 
-// 已出貨、有單號、隔夠久沒查的單才去問黑貓。先寫查詢時間佔住，兩個人同時開也只查一次。
+// 待出貨／已出貨、有單號、隔夠久沒查的單才去問黑貓。先寫查詢時間佔住，兩個人同時開也只查一次。
 // 回傳有更新到的訂單；黑貓連不上只記 log，不影響查訂單
 async function refreshTrace(DB, gap, where, args) {
   try {
     const rs = await DB.prepare(
-      'UPDATE farm_orders SET "物流查詢時間" = ?1 WHERE id IN (SELECT id FROM farm_orders WHERE "狀態" = \'已出貨\' AND "託運單號" <> \'\' ' +
+      'UPDATE farm_orders SET "物流查詢時間" = ?1 WHERE id IN (SELECT id FROM farm_orders WHERE "狀態" IN (\'待出貨\',\'已出貨\') AND "託運單號" <> \'\' ' +
       `AND COALESCE("物流查詢時間", '') < ?2 AND ${where} ORDER BY COALESCE("物流查詢時間", ''), id LIMIT 10) RETURNING *`
     ).bind(tw(), tw(Date.now() - gap), ...args).all();
     const done = await Promise.all((rs.results || []).map(async r => {
       try {
         const t = await readTcat(r['託運單號']);
-        // 貨態比訂單還早 = 貼到舊單號，不能拿來當這張單的進度
-        if (!t || t.time.replace(/\//g, '-') < r['建立時間'].slice(0, 16)) return null;
+        if (!t) return null;
+        const old = t.time.replace(/\//g, '-') < r['建立時間'].slice(0, 16);
+        // 「未順利取件」之類的不算寄出
+        const status = old ? r['狀態'] : t.state === '順利送達' ? '已送達' : /集貨|轉運|配送|送達/.test(t.state) ? '已出貨' : r['狀態'];
         return await DB.prepare(
-          'UPDATE farm_orders SET "物流狀態" = ?3, "物流時間" = ?4, "狀態" = CASE WHEN ?3 = \'順利送達\' THEN \'已送達\' ELSE "狀態" END, "更新時間" = ?5 ' +
-          'WHERE id = ?1 AND "託運單號" = ?2 AND "狀態" = \'已出貨\' RETURNING *'
-        ).bind(r.id, r['託運單號'], t.state, t.time, tw()).first();
+          'UPDATE farm_orders SET "物流狀態" = ?3, "物流時間" = ?4, "狀態" = ?6, "更新時間" = ?5 ' +
+          'WHERE id = ?1 AND "託運單號" = ?2 AND "狀態" = ?7 RETURNING *'
+        ).bind(r.id, r['託運單號'], old ? OLD_TRACK : t.state, t.time, tw(), status, r['狀態']).first();
       } catch (e) {
         console.error('黑貓查詢失敗', r['訂單編號'], e.message);
         // 沒連上不算查過，馬上就能再試
@@ -305,7 +312,7 @@ async function refreshTrace(DB, gap, where, args) {
 // force = 按了「重新整理」，不用等 30 分鐘
 async function sync(DB, b) {
   const rows = await refreshTrace(DB, b.force ? TRACE_GAP.button : TRACE_GAP.auto, '"建立時間" > ?3', [tw(Date.now() - TRACE_DAYS * 86400000)]);
-  return json({ ok: true, orders: rows.map(r => ({ id: r.id, status: r['狀態'], trace: r['物流狀態'], traceTime: r['物流時間'] })) });
+  return json({ ok: true, orders: rows.map(r => ({ id: r.id, ...traceOf(r) })) });
 }
 
 async function paid(DB, b) {
@@ -341,7 +348,7 @@ async function list(DB, b) {
   const s = await DB.prepare('SELECT "內容" AS v FROM farm_settings WHERE "名稱" = \'寄件人\'').first();
   return json({
     ok: true, sender: s ? JSON.parse(s.v) : SENDER, orders: (rs.results || []).map(r => ({
-      ...publicOrder(r), bank: undefined, id: r.id, name: r['姓名'], phone: r['電話'], email: r['信箱'], addr: r['地址'] || '', note: r['備註'] || '',
+      ...publicOrder(r), ...traceOf(r), bank: undefined, id: r.id, name: r['姓名'], phone: r['電話'], email: r['信箱'], addr: r['地址'] || '', note: r['備註'] || '',
       reportAt: r['回報時間'] || '', checkAt: r['對帳時間'] || '',
     })),
   });
@@ -369,7 +376,7 @@ async function setStatus(DB, b, mail) {
 }
 
 // 空白 = 清掉單號
-async function setTrack(DB, b) {
+async function setTrack(DB, b, waitUntil) {
   const no = String(b.track || '').replace(/[\s-]/g, '');
   if (no && !/^\d{10,12}$/.test(no)) return fail('黑貓託運單號是 10～12 位數字，請再確認一次');
   if (!no) {
@@ -378,7 +385,14 @@ async function setTrack(DB, b) {
   }
   const row = await DB.prepare('UPDATE farm_orders SET "託運單號" = ?2, "物流狀態" = NULL, "物流時間" = NULL, "物流查詢時間" = NULL, "更新時間" = ?3 WHERE id = ?1 RETURNING *')
     .bind(Number(b.id), no || null, tw()).first();
-  return row ? json({ ok: true, track: no }) : fail('找不到這張訂單');
+  if (!row) return fail('找不到這張訂單');
+  let now = row;
+  if (no) {                         // 馬上去黑貓查一次，最多等 4 秒
+    const job = refreshTrace(DB, 0, 'id = ?3', [row.id]);
+    waitUntil(job);
+    now = (await Promise.race([job, new Promise(ok => setTimeout(ok, 4000, []))]))[0] || row;
+  }
+  return json({ ok: true, track: no, ...traceOf(now) });
 }
 
 // 託運單的寄件人。沒改過就用上面的 SENDER

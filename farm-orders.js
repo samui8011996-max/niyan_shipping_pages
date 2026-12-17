@@ -73,6 +73,7 @@ const farmOpen = () => farmOrders.filter(o => !FARM_DONE.includes(o.status));
 const farmItems = o => o.items.map(i => `${i.short} x${i.qty}`).join("、");
 const farmMoney = n => "$" + Number(n).toLocaleString("en-US");
 
+const farmOldTrack = o => `這個單號是 ${escapeHtml(o.traceTime.slice(5, 10))} 的舊包裹,比下單時間還早,請確認有沒有貼錯`;
 // 現場取貨的收到款後是等客人來拿
 const farmNext = o => {
   const n = FARM_NEXT[o.status];
@@ -155,6 +156,7 @@ function renderFarmOrders() {
         <button class="btn btn-secondary">${o.track ? "更新" : "儲存"}</button>
         ${o.track ? `<a href="${FARM_TRACK_URL(o.track)}" target="_blank" rel="noopener noreferrer">查配送進度 ↗</a>` : ""}</form>` : ""}
       ${o.trace ? `<div class="farm-trace">黑貓：<b>${escapeHtml(o.trace)}</b>　${escapeHtml(o.traceTime.slice(5))}</div>` : ""}
+      ${o.trackOld ? `<div class="farm-trace old">⚠ ${farmOldTrack(o)}</div>` : ""}
       <div class="farm-act">
         ${next ? `<button class="btn btn-primary" onclick="setFarmStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
         <button class="btn btn-secondary" onclick="copyFarmOrder(${o.id})">複製出貨資料</button>
@@ -254,6 +256,7 @@ async function setFarmStatus(id, status) {
       if (sel) sel.value = o.status;
       return;
     }
+    if (o.status === status || o.status === "已送達") return renderFarmOrders();   // 存單號時黑貓已經查到寄出／送達,狀態自動改好了
   }
   try {
     const r = await farmCall({ action: "status", id, status, from: o.status });
@@ -276,10 +279,13 @@ async function putFarmTrack(id) {
   const o = farmOrders.find(x => x.id === id), el = document.getElementById("track" + id);
   if (!el || el.value.trim() === o.track) return true;
   try {
-    o.track = (await farmCall({ action: "track", id, track: el.value })).track;
-    o.trace = o.traceTime = "";
+    const { ok, ...now } = await farmCall({ action: "track", id, track: el.value });   // 順便查了黑貓,狀態可能一起變
+    const before = o.status;
+    Object.assign(o, now);
     el.value = el.defaultValue = o.track;
-    setStatus("farmStatus", "success", o.track ? `✓ ${o.no} 單號 ${o.track} 已儲存,客人查訂單看得到` : `✓ ${o.no} 單號已清除`);
+    if (o.trackOld) setStatus("farmStatus", "warn", `⚠ ${o.no} 單號已儲存,但${farmOldTrack(o)}`);
+    else setStatus("farmStatus", "success", !o.track ? `✓ ${o.no} 單號已清除`
+      : o.status !== before ? `✓ ${o.no} 單號已儲存,黑貓查到「${o.trace}」,自動改成「${o.status}」` : `✓ ${o.no} 單號 ${o.track} 已儲存,客人查訂單看得到`);
     return true;
   } catch (x) { setStatus("farmStatus", "error", `✗ ${o.no}:${x.message}`); return false; }
 }
