@@ -90,6 +90,8 @@ function renderFarmRecon() {
     ["待退款", "客人取消了,退款前先確認有沒有收到錢", by("待退款")],
     ["已對帳", "", by("待出貨", "待取貨", "已出貨", "已送達", "已取貨").sort((a, b) => b.checkAt.localeCompare(a.checkAt))],
   ];
+  // 對帳看客人填匯款的時間;還沒填的(待付款)才放下單時間
+  const timeName = name => name === "待付款" ? "下單時間" : "填匯款時間";
   const btn = o => {
     const n = farmNext(o);
     if (["待對帳", "待付款", "待退款"].includes(o.status)) return `<button class="btn btn-primary" onclick="setFarmStatus(${o.id},'${n[0]}')">${n[1]}</button>`;
@@ -99,10 +101,10 @@ function renderFarmRecon() {
     <input id="farmReconQ" class="farm-recon-q" type="search" autocomplete="off" aria-label="找款項" placeholder="輸入後五碼、金額、姓名或訂單編號" value="${escapeHtml(farmReconQ)}" oninput="filterFarmRecon(this.value)">
     ${groups.map(([name, tip, l]) => `<section class="farm-recon" data-s="${name === "已對帳" ? "已完成" : name}">
       <h3><span class="farm-state">${name}</span><span>${l.length} 筆　共 <b>${farmMoney(l.reduce((s, o) => s + o.total, 0))}</b></span>${tip ? `<small>${tip}</small>` : ""}</h3>
-      ${l.length ? `<table><thead><tr><th>回報時間</th><th>後五碼</th><th>匯款金額</th><th>姓名</th><th>訂單</th><th>下單時間</th><th>${name === "已對帳" ? "對帳時間" : ""}</th><th></th></tr></thead><tbody>
+      ${l.length ? `<table><thead><tr><th>${timeName(name)}</th><th>後五碼</th><th>匯款金額</th><th>姓名</th><th>訂單</th><th>${name === "已對帳" ? "對帳時間" : ""}</th><th></th></tr></thead><tbody>
       ${l.map(o => `<tr data-q="${escapeHtml([o.last5, o.total, o.name, o.no].join(" ").toLowerCase())}">
-        <td data-l="回報時間">${t(o.reportAt)}</td><td data-l="後五碼" class="l5">${escapeHtml(o.last5) || "—"}</td><td data-l="匯款金額" class="amt">${farmMoney(o.total)}</td>
-        <td data-l="姓名">${escapeHtml(o.name)}</td><td data-l="訂單">${escapeHtml(o.no)}</td><td data-l="下單時間">${t(o.time)}</td>
+        <td data-l="${timeName(name)}" class="when">${t(name === "待付款" ? o.time : o.reportAt)}</td><td data-l="後五碼" class="l5">${escapeHtml(o.last5) || "—"}</td><td data-l="匯款金額" class="amt">${farmMoney(o.total)}</td>
+        <td data-l="姓名">${escapeHtml(o.name)}</td><td data-l="訂單">${escapeHtml(o.no)}</td>
         ${name === "已對帳" ? `<td data-l="對帳時間">${t(o.checkAt)}</td>` : `<td class="none"></td>`}<td class="do">${btn(o)}</td></tr>`).join("")}</tbody></table>` : ""}
     </section>`).join("")}`;
   filterFarmRecon(farmReconQ);
@@ -304,7 +306,7 @@ function copyFarmOrder(id) {
 function downloadFarmCsv() {
   // 開頭是 = + - @ 的字 Excel 會當公式跑,客人填的欄位前面補 ' 擋掉
   const esc = v => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "回報匯款時間", "對帳時間", "託運單號", "配送進度", "備註"]]
+  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "填匯款時間", "對帳時間", "託運單號", "配送進度", "備註"]]
     .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.reportAt, o.checkAt, o.track && "\t" + o.track, o.trace && `${o.trace} ${o.traceTime}`, o.note]));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
