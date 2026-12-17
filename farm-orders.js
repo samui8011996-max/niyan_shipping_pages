@@ -353,9 +353,9 @@ async function downloadFarmBcat() {
     "訂單編號": o.no, "收件人姓名": o.name, "收件人聯絡電話": o.phone, "配送地址": o.addr,
     "_備註": "【HIHI農場】" + farmItems(o),
     "_代收金額": o.pay === "cod" ? o.total : "",
-    "_品名代碼": o.items.every(i => i.sku === "HH-POP-01") ? 1 : 4,   // 1 一般食品、4 穀物蔬果
+    "_品名代碼": o.items.every(i => i.sku.startsWith("HH-POP")) ? 1 : 4,   // 1 一般食品、4 穀物蔬果
     "_品名說明": farmKinds(o),
-    "_溫層": o.items.every(i => i.sku === "HH-POP-01") ? 1 : 2,   // 1 常溫、2 冷藏:有水果就走冷藏
+    "_溫層": o.items.every(i => i.sku.startsWith("HH-POP")) ? 1 : 2,   // 1 常溫、2 冷藏:有水果就走冷藏
     "_類別": null,
   }));
   const farText = far.length ? `;離島 ${far.length} 筆沒放進去:${far.map(o => o.no).join("、")}` : "";
