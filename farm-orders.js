@@ -57,7 +57,7 @@ function renderFarmOrders() {
   const groups = [["待處理", open], ...["待付款", "待對帳", "待出貨", "待取貨", "待退款"].map(s => [s, farmOrders.filter(o => o.status === s)]),
     ["已完成", farmOrders.filter(o => FARM_DONE.includes(o.status))]];
   document.getElementById("farmFilter").innerHTML = groups.map(([n, l]) =>
-    `<button type="button" class="fmt-pill${n === farmFilter ? " active" : ""}" onclick="farmFilter='${n}';renderFarmOrders()">${n} ${l.length}</button>`).join("");
+    `<button type="button" class="fmt-pill${n === farmFilter ? " active" : ""}"${n === "待處理" ? "" : ` data-s="${n}"`} onclick="farmFilter='${n}';renderFarmOrders()">${n} ${l.length}</button>`).join("");
 
   const rows = (groups.find(g => g[0] === farmFilter) || groups[0])[1];
   document.getElementById("farmList").innerHTML = rows.map(o => {
