@@ -110,7 +110,8 @@ CREATE TABLE IF NOT EXISTS farm_orders (
   "備註" TEXT,
   "付款方式" TEXT NOT NULL,    -- transfer / cod(黑貓宅配) pickup / pickup_transfer(現場取貨)
   "品項" TEXT NOT NULL,
-  "總額" INTEGER NOT NULL,     -- 標價都已含運費,沒有另外的運費欄
+  "總額" INTEGER NOT NULL,     -- 已含運費,貨到付款就是代收這個金額
+  "運費" TEXT,                  -- 黑貓冷藏 200;現場取貨、只買常溫商品是 0;2026-12-17 以前的單空白
   "後五碼" TEXT,
   "回報時間" TEXT,              -- 客人填後五碼的時間
   "對帳時間" TEXT,              -- 按「對帳完成／已收到款」的時間

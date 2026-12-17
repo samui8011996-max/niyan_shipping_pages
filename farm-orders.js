@@ -146,7 +146,7 @@ function renderFarmOrders() {
       <div class="farm-top">
         <span class="farm-state">${escapeHtml(o.status)}</span><b>${escapeHtml(o.no)}</b>
         <span>${escapeHtml(o.time.slice(5, 16).replace("-", "/"))}</span><span class="farm-ship">${escapeHtml(o.shipName)}</span><span>${escapeHtml(o.payName)}</span>
-        <span class="farm-total">${farmMoney(o.total)}</span>
+        <span class="farm-total">${o.fee ? `<small>含運費 ${farmMoney(o.fee)}</small>` : ""}${farmMoney(o.total)}</span>
       </div>
       <div class="farm-items">${escapeHtml(farmItems(o))}</div>
       <div class="farm-who">${escapeHtml(o.name)}　${escapeHtml(o.phone)}　${escapeHtml(o.email)}${o.addr ? "<br>" + escapeHtml(o.addr) : ""}${o.note ? "<br>備註：" + escapeHtml(o.note) : ""}</div>
@@ -312,8 +312,8 @@ function copyFarmOrder(id) {
 function downloadFarmCsv() {
   // 開頭是 = + - @ 的字 Excel 會當公式跑,客人填的欄位前面補 ' 擋掉
   const esc = v => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "填匯款時間", "對帳時間", "託運單號", "配送進度", "備註"]]
-    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.reportAt, o.checkAt, o.track && "\t" + o.track, o.trace && `${o.trace} ${o.traceTime}`, o.note]));
+  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "運費", "總額", "後五碼", "填匯款時間", "對帳時間", "託運單號", "配送進度", "備註"]]
+    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.fee, o.total, o.last5 && "\t" + o.last5, o.reportAt, o.checkAt, o.track && "\t" + o.track, o.trace && `${o.trace} ${o.traceTime}`, o.note]));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `HIHI農場訂單_${todayStr()}.csv`;
@@ -344,7 +344,6 @@ async function saveFarmSender(e) {
 // 品名說明:這張單有哪幾種東西
 const FARM_KINDS = [["HH-BB", "藍莓"], ["HH-BL", "藍莓"], ["HH-TM", "小番茄"], ["HH-POP", "藍莓爆薏仁"]];
 const farmKinds = o => [...new Set(o.items.map(i => (FARM_KINDS.find(k => i.sku.startsWith(k[0])) || ["", i.short])[1]))].join("、");
-const FARM_BCAT_TEMP = "";   // 溫層代碼:1 常溫、2 冷藏、3 冷凍。空白 = 照黑貓帳號預設
 async function downloadFarmBcat() {
   await loadFarmOrders();
   if (document.getElementById("farmStatus").classList.contains("error") || !leadsGetKey()) return;
@@ -356,7 +355,7 @@ async function downloadFarmBcat() {
     "_代收金額": o.pay === "cod" ? o.total : "",
     "_品名代碼": o.items.every(i => i.sku === "HH-POP-01") ? 1 : 4,   // 1 一般食品、4 穀物蔬果
     "_品名說明": farmKinds(o),
-    "_溫層": FARM_BCAT_TEMP,
+    "_溫層": o.items.every(i => i.sku === "HH-POP-01") ? 1 : 2,   // 1 常溫、2 冷藏:有水果就走冷藏
     "_類別": null,
   }));
   const farText = far.length ? `;離島 ${far.length} 筆沒放進去:${far.map(o => o.no).join("、")}` : "";

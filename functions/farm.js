@@ -22,7 +22,7 @@
  * 改價錢：這裡的 PRODUCTS 和農場網站 shop.js 的 PRODUCTS 要一起改(對不起來時客人會被擋下並提示重新整理)。
  */
 
-// 所有標價都已含運費(使用者 2026-12-16)；short = 出貨時看的簡寫
+// 水果走黑貓冷藏，宅配每張訂單加收 COLD_FEE(使用者 2026-12-17)；dry = 常溫商品，標價已含運費，整張單都是 dry 就不加。short = 出貨時看的簡寫
 const PRODUCTS = {
   'HH-TM-01': { name: '陽光小番茄 1 盒', short: '番茄1盒', price: 250 },
   'HH-TM-02': { name: '陽光小番茄 2 盒', short: '番茄2盒', price: 400 },
@@ -32,8 +32,9 @@ const PRODUCTS = {
   'HH-BB-06': { name: '台灣藍莓鮮果 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓6盒', price: 1200 },
   'HH-BL-01': { name: '台灣藍莓大果 18mm 125g', short: '藍莓(大果)1盒', price: 240 },
   'HH-BL-06': { name: '台灣藍莓大果 18mm 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓(大果)6盒', price: 1440 },
-  'HH-POP-01': { name: '藍莓爆薏仁（罐裝）', short: '爆薏仁1罐', price: 330 },
+  'HH-POP-01': { name: '藍莓爆薏仁（罐裝）', short: '爆薏仁1罐', price: 330, dry: true },
 };
+const COLD_FEE = 200;                     // 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
 // 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const PICKUP = '商品備好後，我們會打電話通知您，再麻煩您到隱倉咖啡取貨：苗栗縣後龍鎮田心路51號（後龍農會內）。取貨時間：週六、日 10:00–17:00，週一、二 12:00–17:00（週三、四、五公休）。';
@@ -126,7 +127,7 @@ async function ensureTable(DB) {
     '"後五碼" TEXT, "狀態" TEXT NOT NULL, "建立時間" TEXT NOT NULL, "更新時間" TEXT NOT NULL)'
   ).run();
   // 2026-12-17 加託運單號：既有的表補欄位，已經有了會報 duplicate column，略過
-  for (const col of ['託運單號', '物流狀態', '物流時間', '物流查詢時間', '回報時間', '對帳時間']) {
+  for (const col of ['託運單號', '物流狀態', '物流時間', '物流查詢時間', '回報時間', '對帳時間', '運費']) {
     try { await DB.prepare(`ALTER TABLE farm_orders ADD COLUMN "${col}" TEXT`).run(); }
     catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
   }
@@ -151,7 +152,7 @@ const traceOf = r => ({
 const publicOrder = r => ({
   no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']].name, atm: !!PAYS[r['付款方式']].atm,
   ship: PAYS[r['付款方式']].home ? 'home' : 'pickup', shipName: PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨', status: r['狀態'],
-  items: JSON.parse(r['品項']), total: r['總額'],
+  items: JSON.parse(r['品項']), total: r['總額'], fee: Number(r['運費']) || 0,
   last5: r['後五碼'] || '', track: r['託運單號'] || '', trace: traceOf(r).trace, traceTime: traceOf(r).trace ? r['物流時間'] : '', time: r['建立時間'],
   bank: PAYS[r['付款方式']].atm && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
   canCancel: CAN_CANCEL.includes(r['狀態']),
@@ -209,7 +210,8 @@ async function create(DB, b, mail) {
   const skus = Object.keys(qty);
   if (!skus.length) return fail('購物車是空的');
   const items = skus.map(sku => ({ sku, name: PRODUCTS[sku].name, short: PRODUCTS[sku].short, price: PRODUCTS[sku].price, qty: qty[sku] }));
-  const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+  const fee = pay.home && skus.some(sku => !PRODUCTS[sku].dry) ? COLD_FEE : 0;
+  const total = items.reduce((s, i) => s + i.price * i.qty, 0) + fee;   // 貨到付款黑貓代收的也是這個含運費的總額
   if (Number(b.total) !== total) return fail('不好意思，商品價格有更新，麻煩您重新整理頁面再送出', { stale: true });
 
   const recent = await DB.prepare('SELECT COUNT(*) AS n FROM farm_orders WHERE ("電話" = ?1 OR "信箱" = ?3) AND "建立時間" > ?2')
@@ -219,9 +221,9 @@ async function create(DB, b, mail) {
   const t = tw();
   for (let i = 0; i < 3; i++) {
     const row = await DB.prepare(
-      'INSERT INTO farm_orders ("訂單編號","送單碼","姓名","電話","信箱","地址","備註","付款方式","品項","總額","狀態","建立時間","更新時間") ' +
-      'VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12) ON CONFLICT DO NOTHING RETURNING *'
-    ).bind(orderNo(), token, name, phone, email, addr, text(b.note, 200), b.pay, JSON.stringify(items), total, pay.first, t).first();
+      'INSERT INTO farm_orders ("訂單編號","送單碼","姓名","電話","信箱","地址","備註","付款方式","品項","總額","狀態","建立時間","更新時間","運費") ' +
+      'VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13) ON CONFLICT DO NOTHING RETURNING *'
+    ).bind(orderNo(), token, name, phone, email, addr, text(b.note, 200), b.pay, JSON.stringify(items), total, pay.first, t, String(fee)).first();
     if (row) {
       await addEvent(DB, row['訂單編號'], '新訂單');
       return json({ ok: true, mailed: mail(row, 'created'), order: publicOrder(row) });
@@ -443,10 +445,10 @@ async function sendMail(env, r, event) {
 <p style="margin:0 0 16px">${say(r)}</p>
 ${track ? `<p style="margin:0 0 16px">黑貓託運單號 <b>${track}</b>　<a href="${trackUrl}" style="color:#706793">查配送進度</a></p>` : ''}
 ${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;background:#fff;border-radius:12px">${bank.map(x => row(x[0], `<b>${x[1]}</b>`)).join('')}</table>` : ''}
-<table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${row(`總金額（${PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨'}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
+<table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${Number(r['運費']) ? row('冷藏運費', money(Number(r['運費']))) : ''}${row(`總金額（${PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨'}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
 <p style="margin:22px 0"><a href="${link}" style="display:inline-block;padding:11px 26px;background:#605980;color:#fff;border-radius:99px;text-decoration:none">查看訂單</a></p>
 <p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是你訂購的嗎？請忽略這封信。</p></div>`;
-  const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...(track ? [`黑貓託運單號 ${track}`, `查配送進度：${trackUrl}`] : []), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
+  const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...(track ? [`黑貓託運單號 ${track}`, `查配送進度：${trackUrl}`] : []), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), ...(Number(r['運費']) ? [`冷藏運費 ${money(Number(r['運費']))}`] : []), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
   const res = await fetch(env.FARM_MAIL_URL, {
     method: 'POST', body: JSON.stringify({ key: env.FARM_MAIL_KEY, to: r['信箱'], subject: `【HIHI 農場】${title} ${r['訂單編號']}`, html, plain }),
   });
