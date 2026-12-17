@@ -113,7 +113,10 @@ CREATE TABLE IF NOT EXISTS farm_orders (
   "總額" INTEGER NOT NULL,     -- 標價都已含運費,沒有另外的運費欄
   "後五碼" TEXT,
   "託運單號" TEXT,              -- 黑貓,出貨幫手填,客人查訂單看得到
-  "狀態" TEXT NOT NULL,        -- 待付款 待對帳 待出貨 待取貨 待退款 已出貨 已取貨 已取消
+  "物流狀態" TEXT,              -- 黑貓查詢頁最新貨態,farm.js 自動寫;「順利送達」會把狀態改成已送達
+  "物流時間" TEXT,              -- 那筆貨態的時間
+  "物流查詢時間" TEXT,          -- 上次去問黑貓的時間,30 分鐘內不重問
+  "狀態" TEXT NOT NULL,        -- 待付款 待對帳 待出貨 待取貨 待退款 已出貨 已送達 已取貨 已取消
   "建立時間" TEXT NOT NULL,
   "更新時間" TEXT NOT NULL
 );

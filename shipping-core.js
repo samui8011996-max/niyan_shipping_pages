@@ -478,6 +478,7 @@ const MAX_ROWS_PER_FILE = 100;
 // filePrefix 例如 "黑貓出貨表" 或 "黑貓出貨表_A區",回傳實際檔案數與命中的問題訂單數,給呼叫端組出狀態訊息
 // opts.senderName:寄件人名稱(官網訂單用自己的,不寫就是 LINE 的 SENDER_NAME);
 // row["_代收金額"]:貨到付款要黑貓代收的金額(官網訂單才有,LINE 的列沒有這欄就留空)
+// row["_品名代碼"]、row["_溫層"]:黑貓參數表代碼,只有農場訂單會填(水果不是生活用品)
 function writeBcatFiles(rows, filePrefix, opts = {}) {
   const today = todayStr();
   const total = rows.length;
@@ -509,7 +510,8 @@ function writeBcatFiles(rows, filePrefix, opts = {}) {
       newRow[TEMPLATE_HEADERS.indexOf("寄件人姓名")] = opts.senderName || SENDER_NAME;
       if (row["_代收金額"]) newRow[TEMPLATE_HEADERS.indexOf("代收金額或到付")] = row["_代收金額"];
       newRow[TEMPLATE_HEADERS.indexOf("件數")] = ITEM_COUNT;
-      newRow[TEMPLATE_HEADERS.indexOf("品名(詳參數表)")] = ITEM_NAME_CODE;
+      newRow[TEMPLATE_HEADERS.indexOf("品名(詳參數表)")] = row["_品名代碼"] || ITEM_NAME_CODE;
+      if (row["_溫層"]) newRow[TEMPLATE_HEADERS.indexOf("溫層(詳參數表)")] = row["_溫層"];
       aoa.push(newRow);
 
       // 問題訂單優先 → 橘色;否則才用原本分類顏色

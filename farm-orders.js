@@ -4,8 +4,8 @@
 // 有客人姓名電話地址,所以跟遊戲名單用同一把密碼(LEADS_KEY),這台瀏覽器輸入過一次就記住。
 // 不輪詢(省 D1 額度):打開出貨幫手時查一次、切到這個分頁查一次,其他時候按「重新整理」。
 // ===================================================================
-const FARM_STATUSES = ["待付款", "待對帳", "待出貨", "待取貨", "待退款", "已出貨", "已取貨", "已取消"];
-const FARM_DONE = ["已出貨", "已取貨", "已取消"];
+const FARM_STATUSES = ["待付款", "待對帳", "待出貨", "待取貨", "待退款", "已出貨", "已送達", "已取貨", "已取消"];
+const FARM_DONE = ["已出貨", "已送達", "已取貨", "已取消"];
 // 現在的狀態 → 下一步按鈕
 const FARM_NEXT = { "待付款": ["待出貨", "已收到款"], "待對帳": ["待出貨", "對帳完成"], "待出貨": ["已出貨", "標記已出貨"], "待取貨": ["已取貨", "標記已取貨"], "待退款": ["已取消", "已退款給客人"] };
 const FARM_TRACK_URL = no => `https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${encodeURIComponent(no)}&ReturnUrl=Trace.aspx`;
@@ -25,7 +25,8 @@ async function farmCall(body) {
   return data;
 }
 
-async function loadFarmOrders(quiet) {
+// force = 按「重新整理」,黑貓進度馬上重查
+async function loadFarmOrders(quiet, force) {
   let key = leadsGetKey();
   if (!key) {
     if (quiet) return;
@@ -39,10 +40,29 @@ async function loadFarmOrders(quiet) {
     farmOrders = data.orders;
     renderFarmOrders();
     if (!quiet) setStatus("farmStatus", "success", `✓ ${farmOpen().length} 張待處理`);
+    syncFarmTrace(quiet, force);
   } catch (e) {
     if (quiet) console.warn("農場訂單:", e.message);
     else setStatus("farmStatus", "error", "✗ " + e.message);
   }
+}
+
+// 已出貨的單去黑貓查配送進度,送達的會自動變「已送達」。伺服器那邊同一張 30 分鐘最多查一次(按重新整理的話 1 分鐘)
+async function syncFarmTrace(quiet, force) {
+  try {
+    const { orders } = await farmCall({ action: "sync", force: !!force });
+    const typing = document.activeElement?.closest?.(".farm-track");
+    let arrived = 0;
+    for (const u of orders) {
+      const o = farmOrders.find(x => x.id === u.id);
+      if (!o) continue;
+      if (u.status === "已送達" && o.status !== "已送達") arrived++;
+      Object.assign(o, u);
+    }
+    if (!orders.length) return;
+    if (!typing) renderFarmOrders();   // 正在打單號就先不重畫,免得打到一半的字不見
+    if (arrived && !quiet) setStatus("farmStatus", "success", `✓ ${farmOpen().length} 張待處理;黑貓剛送達 ${arrived} 張`);
+  } catch (e) { console.warn("黑貓配送進度:", e.message); }
 }
 
 const farmOpen = () => farmOrders.filter(o => !FARM_DONE.includes(o.status));
@@ -78,6 +98,7 @@ function renderFarmOrders() {
         <label for="track${o.id}">黑貓單號</label><input id="track${o.id}" inputmode="numeric" autocomplete="off" placeholder="貼上託運單號" value="${escapeHtml(o.track)}">
         <button class="btn btn-secondary">${o.track ? "更新" : "儲存"}</button>
         ${o.track ? `<a href="${FARM_TRACK_URL(o.track)}" target="_blank" rel="noopener noreferrer">查配送進度 ↗</a>` : ""}</form>` : ""}
+      ${o.trace ? `<div class="farm-trace">黑貓：<b>${escapeHtml(o.trace)}</b>　${escapeHtml(o.traceTime.slice(5))}</div>` : ""}
       <div class="farm-act">
         ${next ? `<button class="btn btn-primary" onclick="setFarmStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
         <button class="btn btn-secondary" onclick="copyFarmOrder(${o.id})">複製出貨資料</button>
@@ -90,7 +111,22 @@ function renderFarmOrders() {
 
 async function setFarmStatus(id, status) {
   const o = farmOrders.find(x => x.id === id);
-  if (status === "已出貨" && !await putFarmTrack(id)) return;   // 單號填了沒按儲存就按出貨 → 先幫忙存
+  if (o.ship === "home" && ["已出貨", "已送達"].includes(status)) {
+    // 宅配一定要有黑貓單號才能出貨;填了沒按儲存就按出貨 → 先幫忙存
+    const el = document.getElementById("track" + id);
+    if (!(el ? el.value.trim() : o.track)) {
+      setStatus("farmStatus", "error", `✗ ${o.no}:請先填黑貓單號,才能標記${status}`);
+      renderFarmOrders();   // 下拉選單跳回原本的狀態
+      const box = document.getElementById("track" + id);
+      if (box) { box.classList.add("need"); box.placeholder = "請先填黑貓單號"; box.focus(); }
+      return;
+    }
+    if (!await putFarmTrack(id)) {   // 單號格式不對:打的字留著讓他改,只把選單跳回去
+      const sel = el && el.closest(".farm-order").querySelector("select");
+      if (sel) sel.value = o.status;
+      return;
+    }
+  }
   try {
     const r = await farmCall({ action: "status", id, status, from: o.status });
     setStatus("farmStatus", "success", `✓ ${o.no} 改成「${status}」${r.mailed ? "，已寄信通知客人" : ""}`);
@@ -112,6 +148,7 @@ async function putFarmTrack(id) {
   if (!el || el.value.trim() === o.track) return true;
   try {
     o.track = (await farmCall({ action: "track", id, track: el.value })).track;
+    o.trace = o.traceTime = "";
     setStatus("farmStatus", "success", o.track ? `✓ ${o.no} 單號 ${o.track} 已儲存,客人查訂單看得到` : `✓ ${o.no} 單號已清除`);
     return true;
   } catch (x) { setStatus("farmStatus", "error", `✗ ${o.no}:${x.message}`); return false; }
@@ -139,13 +176,39 @@ function copyFarmOrder(id) {
 function downloadFarmCsv() {
   // 開頭是 = + - @ 的字 Excel 會當公式跑,客人填的欄位前面補 ' 擋掉
   const esc = v => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "託運單號", "備註"]]
-    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.track && "\t" + o.track, o.note]));
+  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "託運單號", "配送進度", "備註"]]
+    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.track && "\t" + o.track, o.trace && `${o.trace} ${o.traceTime}`, o.note]));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `HIHI農場訂單_${todayStr()}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// 待出貨的黑貓宅配單 → 黑貓「多筆匯入」用的 xlsx(跟其他平台同一支 writeBcatFiles)。
+// 先重新抓一次訂單,免得把客人剛取消的也印出來。
+const FARM_SENDER_NAME = "HIHI農場";
+const FARM_BCAT_TEMP = "";   // 溫層代碼:1 常溫、2 冷藏、3 冷凍。空白 = 照黑貓帳號預設
+async function downloadFarmBcat() {
+  await loadFarmOrders();
+  if (document.getElementById("farmStatus").classList.contains("error") || !leadsGetKey()) return;
+  const wait = farmOrders.filter(o => o.status === "待出貨" && o.ship === "home").reverse();   // 先下單的排前面
+  const far = wait.filter(o => extractOffshoreCounty(o.addr));
+  const rows = wait.filter(o => !far.includes(o)).map(o => ({
+    "訂單編號": o.no, "收件人姓名": o.name, "收件人聯絡電話": o.phone, "配送地址": o.addr,
+    "_備註": "【HIHI農場】" + farmItems(o),
+    "_代收金額": o.pay === "cod" ? o.total : "",
+    "_品名代碼": o.items.every(i => i.sku === "HH-POP-01") ? 1 : 4,   // 1 一般食品、4 穀物蔬果
+    "_溫層": FARM_BCAT_TEMP,
+    "_類別": null,
+  }));
+  const farText = far.length ? `;離島 ${far.length} 筆沒放進去:${far.map(o => o.no).join("、")}` : "";
+  if (!rows.length) return setStatus("farmStatus", "warn", "沒有「待出貨」的黑貓宅配訂單" + farText);
+  try {
+    const { fileCount } = writeBcatFiles(rows, "HIHI農場黑貓託運單", { senderName: FARM_SENDER_NAME });
+    const cod = rows.filter(r => r["_代收金額"]).length;
+    setStatus("farmStatus", far.length ? "warn" : "success", `✓ 已下載 ${rows.length} 筆待出貨${fileCount > 1 ? `(分 ${fileCount} 個檔)` : ""}${cod ? `,其中 ${cod} 筆貨到付款已填代收金額` : ""}${farText}`);
+  } catch (e) { setStatus("farmStatus", "error", "✗ 匯出失敗:" + e.message); }
 }
 
 function maybeLoadFarmOnTabSwitch(panel) {

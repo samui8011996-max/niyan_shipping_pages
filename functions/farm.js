@@ -8,7 +8,12 @@
  *   paid    同上 → 回報匯款帳號後五碼
  *   cancel  同上 → 取消訂單；只要出貨幫手還沒按出貨／取貨都可以。轉帳單已付款的會變「待退款」
  * 自己人用(要密碼，跟遊戲名單同一把 LEADS_KEY)：
- *   list / status / track(填黑貓託運單號) / delete
+ *   list / status / track(填黑貓託運單號) / sync(去黑貓查配送進度) / delete
+ *
+ * 配送進度：讀黑貓公開的包裹查詢頁(不是正式 API，黑貓改版就會讀不到，讀不到時訂單照常)。
+ *   Pages 沒有排程，所以是客人查訂單、或出貨幫手載入農場訂單時才順便查，同一張 30 分鐘最多查一次；
+ *   出貨幫手按「重新整理」1 分鐘、客人自己查 5 分鐘。
+ *   查到「順利送達」就把 已出貨 改成 已送達。
  *
  * 訂單有客人姓名電話地址，沒設 LEADS_KEY 時 list 一律拒絕，不會變成公開。
  * 寄信：下單、出貨、取消、退款會寄信給客人。透過農場 Gmail 的 Apps Script 寄，
@@ -41,10 +46,13 @@ const PAYS = {
   pickup: { name: '現場付款', home: false, first: '待取貨' },
   pickup_transfer: { name: 'ATM 轉帳', home: false, atm: true, first: '待付款' },
 };
-const STATUSES = ['待付款', '待對帳', '待出貨', '待取貨', '待退款', '已出貨', '已取貨', '已取消'];
+const STATUSES = ['待付款', '待對帳', '待出貨', '待取貨', '待退款', '已出貨', '已送達', '已取貨', '已取消'];
 const CAN_CANCEL = ['待付款', '待對帳', '待出貨', '待取貨'];
 const SHOP_PAGE = 'https://hihifarmhoulong.com/shop.html';
-const DONE = ['已出貨', '已取貨', '已取消'];
+const DONE = ['已出貨', '已送達', '已取貨', '已取消'];
+const NEED_TRACK = ['已出貨', '已送達'];   // 黑貓宅配的單要有託運單號才能是這些狀態(使用者 2026-12-17)
+const TRACE_GAP = { auto: 30 * 60000, customer: 5 * 60000, button: 60000 };   // 同一張單隔多久才再問黑貓一次
+const TRACE_DAYS = 60;                    // 超過這麼久的單不再查
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -81,16 +89,17 @@ export async function onRequestPost({ request, env, waitUntil }) {
     };
     switch (body.action) {
       case 'create': return await create(env.DB, body, mail);
-      case 'lookup': return await lookup(env.DB, body);
+      case 'lookup': return await lookup(env.DB, body, waitUntil);
       case 'paid': return await paid(env.DB, body);
       case 'cancel': return await cancel(env.DB, body, mail);
-      case 'list': case 'status': case 'track': case 'delete': {
+      case 'list': case 'status': case 'track': case 'sync': case 'delete': {
         const want = String(env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 LEADS_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
         if (body.action === 'list') return await list(env.DB, body);
         if (body.action === 'status') return await setStatus(env.DB, body, mail);
         if (body.action === 'track') return await setTrack(env.DB, body);
+        if (body.action === 'sync') return await sync(env.DB, body);
         return await remove(env.DB, body);
       }
       default: return fail('沒有這個功能');
@@ -112,8 +121,10 @@ async function ensureTable(DB) {
     '"後五碼" TEXT, "狀態" TEXT NOT NULL, "建立時間" TEXT NOT NULL, "更新時間" TEXT NOT NULL)'
   ).run();
   // 2026-12-17 加託運單號：既有的表補欄位，已經有了會報 duplicate column，略過
-  try { await DB.prepare('ALTER TABLE farm_orders ADD COLUMN "託運單號" TEXT').run(); }
-  catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
+  for (const col of ['託運單號', '物流狀態', '物流時間', '物流查詢時間']) {
+    try { await DB.prepare(`ALTER TABLE farm_orders ADD COLUMN "${col}" TEXT`).run(); }
+    catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
+  }
   await DB.prepare('CREATE INDEX IF NOT EXISTS farm_orders_phone ON farm_orders ("電話", "建立時間")').run();
   tableReady = true;
 }
@@ -129,7 +140,7 @@ const publicOrder = r => ({
   no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']].name, atm: !!PAYS[r['付款方式']].atm,
   ship: PAYS[r['付款方式']].home ? 'home' : 'pickup', shipName: PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨', status: r['狀態'],
   items: JSON.parse(r['品項']), total: r['總額'],
-  last5: r['後五碼'] || '', track: r['託運單號'] || '', time: r['建立時間'],
+  last5: r['後五碼'] || '', track: r['託運單號'] || '', trace: r['物流狀態'] || '', traceTime: r['物流時間'] || '', time: r['建立時間'],
   bank: PAYS[r['付款方式']].atm && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
   canCancel: CAN_CANCEL.includes(r['狀態']),
 });
@@ -190,9 +201,63 @@ const findOwn = (DB, b) => {
 };
 const NOT_FOUND = '找不到訂單，請確認訂單編號和電話（或信箱）';
 
-async function lookup(DB, b) {
+async function lookup(DB, b, waitUntil) {
   const r = await findOwn(DB, b);
-  return r ? json({ ok: true, order: publicOrder(r) }) : fail(NOT_FOUND);
+  if (!r) return fail(NOT_FOUND);
+  // 黑貓慢的時候客人最多等 2.5 秒，先看到原本的進度，剩下的在背景查完
+  const job = refreshTrace(DB, TRACE_GAP.customer, 'id = ?3', [r.id]);
+  waitUntil(job);
+  const [fresh] = await Promise.race([job, new Promise(ok => setTimeout(ok, 2500, []))]);
+  return json({ ok: true, order: publicOrder(fresh || r) });
+}
+
+/* ---------- 黑貓配送進度 ---------- */
+// 回最新一筆 { state, time }；查無資料回 null
+async function readTcat(no) {
+  const res = await fetch(`https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${no}&ReturnUrl=Trace.aspx`, { signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error('黑貓回應 ' + res.status);
+  const html = await res.text();
+  const at = html.indexOf('id="resultTable"');
+  const table = at < 0 ? '' : html.slice(at, html.indexOf('</table>', at));
+  if (!table.includes(`>${no}<`)) return null;
+  // 最新的在最上面：單號後面第一格是貨態，接著是時間
+  const cells = table.slice(table.indexOf(`>${no}<`)).split(/<td/i).slice(1, 3)
+    .map(c => c.slice(c.indexOf('>') + 1).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+  return cells[0] && /^\d{4}\/\d\d\/\d\d \d\d:\d\d$/.test(cells[1]) ? { state: cells[0].slice(0, 30), time: cells[1] } : null;
+}
+
+// 已出貨、有單號、隔夠久沒查的單才去問黑貓。先寫查詢時間佔住，兩個人同時開也只查一次。
+// 回傳有更新到的訂單；黑貓連不上只記 log，不影響查訂單
+async function refreshTrace(DB, gap, where, args) {
+  try {
+    const rs = await DB.prepare(
+      'UPDATE farm_orders SET "物流查詢時間" = ?1 WHERE id IN (SELECT id FROM farm_orders WHERE "狀態" = \'已出貨\' AND "託運單號" <> \'\' ' +
+      `AND COALESCE("物流查詢時間", '') < ?2 AND ${where} ORDER BY COALESCE("物流查詢時間", ''), id LIMIT 10) RETURNING *`
+    ).bind(tw(), tw(Date.now() - gap), ...args).all();
+    const done = await Promise.all((rs.results || []).map(async r => {
+      try {
+        const t = await readTcat(r['託運單號']);
+        // 貨態比訂單還早 = 貼到舊單號，不能拿來當這張單的進度
+        if (!t || t.time.replace(/\//g, '-') < r['建立時間'].slice(0, 16)) return null;
+        return await DB.prepare(
+          'UPDATE farm_orders SET "物流狀態" = ?3, "物流時間" = ?4, "狀態" = CASE WHEN ?3 = \'順利送達\' THEN \'已送達\' ELSE "狀態" END, "更新時間" = ?5 ' +
+          'WHERE id = ?1 AND "託運單號" = ?2 AND "狀態" = \'已出貨\' RETURNING *'
+        ).bind(r.id, r['託運單號'], t.state, t.time, tw()).first();
+      } catch (e) {
+        console.error('黑貓查詢失敗', r['訂單編號'], e.message);
+        // 沒連上不算查過，馬上就能再試
+        await DB.prepare('UPDATE farm_orders SET "物流查詢時間" = ?2 WHERE id = ?1').bind(r.id, tw(Date.now() - TRACE_GAP.auto)).run();
+        return null;
+      }
+    }));
+    return done.filter(Boolean);
+  } catch (e) { console.error('配送進度更新失敗', e.message); return []; }
+}
+
+// force = 按了「重新整理」，不用等 30 分鐘
+async function sync(DB, b) {
+  const rows = await refreshTrace(DB, b.force ? TRACE_GAP.button : TRACE_GAP.auto, '"建立時間" > ?3', [tw(Date.now() - TRACE_DAYS * 86400000)]);
+  return json({ ok: true, orders: rows.map(r => ({ id: r.id, status: r['狀態'], trace: r['物流狀態'], traceTime: r['物流時間'] })) });
 }
 
 async function paid(DB, b) {
@@ -214,7 +279,7 @@ async function cancel(DB, b, mail) {
   const row = await DB.prepare(
     `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" IN ('transfer','pickup_transfer') AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
     `WHERE id = ?1 AND "狀態" IN (${CAN_CANCEL.map(s => `'${s}'`).join(',')}) RETURNING *`).bind(r.id, tw()).first();
-  if (!row) return fail(r['狀態'] === '已出貨' ? '商品已經寄出，不能取消了' : '這張訂單不能再取消');
+  if (!row) return fail(['已出貨', '已送達'].includes(r['狀態']) ? '商品已經寄出，不能取消了' : '這張訂單不能再取消');
   return json({ ok: true, mailed: mail(row, row['狀態'] === '待退款' ? 'refunding' : 'cancelled'), order: publicOrder(row) });
 }
 
@@ -232,6 +297,10 @@ async function list(DB, b) {
 // from = 畫面上看到的狀態。客人可能剛好取消了，對不起來就不改，免得把已取消的單寄出去
 async function setStatus(DB, b, mail) {
   if (!STATUSES.includes(b.status)) return fail('沒有這個狀態');
+  if (NEED_TRACK.includes(b.status)) {
+    const o = await DB.prepare('SELECT * FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
+    if (o && PAYS[o['付款方式']].home && !o['託運單號']) return fail('還沒填黑貓單號，不能標記' + b.status);
+  }
   const row = await DB.prepare('UPDATE farm_orders SET "狀態" = ?2, "更新時間" = ?3 WHERE id = ?1 AND "狀態" = ?4 AND "狀態" <> ?2 RETURNING *')
     .bind(Number(b.id), b.status, tw(), String(b.from || '')).first();
   if (!row) {
@@ -247,7 +316,11 @@ async function setStatus(DB, b, mail) {
 async function setTrack(DB, b) {
   const no = String(b.track || '').replace(/[\s-]/g, '');
   if (no && !/^\d{10,12}$/.test(no)) return fail('黑貓託運單號是 10～12 位數字，請再確認一次');
-  const row = await DB.prepare('UPDATE farm_orders SET "託運單號" = ?2, "更新時間" = ?3 WHERE id = ?1 RETURNING *')
+  if (!no) {
+    const o = await DB.prepare('SELECT * FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
+    if (o && PAYS[o['付款方式']].home && NEED_TRACK.includes(o['狀態'])) return fail('這張已經出貨，單號不能清空；要清空請先把狀態改回待出貨');
+  }
+  const row = await DB.prepare('UPDATE farm_orders SET "託運單號" = ?2, "物流狀態" = NULL, "物流時間" = NULL, "物流查詢時間" = NULL, "更新時間" = ?3 WHERE id = ?1 RETURNING *')
     .bind(Number(b.id), no || null, tw()).first();
   return row ? json({ ok: true, track: no }) : fail('找不到這張訂單');
 }

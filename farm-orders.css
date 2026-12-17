@@ -5,7 +5,8 @@
 #tab-farm [data-s="待出貨"] { --fc: #1a73b8; }
 #tab-farm [data-s="待取貨"] { --fc: #7a4fc4; }
 #tab-farm [data-s="待退款"] { --fc: #c62828; }
-#tab-farm [data-s="已出貨"], #tab-farm [data-s="已取貨"], #tab-farm [data-s="已完成"] { --fc: #2e7d32; }
+#tab-farm [data-s="已出貨"] { --fc: #0b7f86; }
+#tab-farm [data-s="已送達"], #tab-farm [data-s="已取貨"], #tab-farm [data-s="已完成"] { --fc: #2e7d32; }
 #tab-farm [data-s="已取消"] { --fc: #6b7280; }
 #tab-farm .fmt-pill { display: inline-flex; align-items: center; gap: 7px; }
 #tab-farm .fmt-pill:not(.active)[data-s]::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--fc); }
@@ -27,8 +28,11 @@
 .farm-last5 b { font-size: 20px; letter-spacing: .1em; }
 .farm-track { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--text-dim); }
 .farm-track input { width: 170px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: var(--text); font: inherit; font-size: 15px; }
+.farm-track input.need { border-color: #c62828; outline: 2px solid #c62828; }
 .farm-track .btn { flex: none; width: auto; padding: 8px 14px; font-size: 13px; }
 .farm-track a { color: var(--accent); font-weight: 700; }
+.farm-trace { margin-top: 8px; font-size: 14px; color: var(--text-dim); }
+.farm-trace b { color: var(--text); }
 .farm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .farm-act .btn { padding: 8px 14px; font-size: 13px; width: auto; flex: none; }
 .farm-act select { margin-left: auto; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font: inherit; font-size: 13px; }
