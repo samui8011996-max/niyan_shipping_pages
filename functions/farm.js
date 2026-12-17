@@ -33,6 +33,7 @@ const PRODUCTS = {
   'HH-BL-01': { name: '台灣藍莓大果 18mm 125g', short: '藍莓(大果)1盒', price: 240 },
   'HH-BL-06': { name: '台灣藍莓大果 18mm 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓(大果)6盒', price: 1440 },
   'HH-POP-02': { name: '藍莓爆薏仁 24g', short: '爆薏仁1包', price: 69, dry: true },   // HH-POP-01 是停賣的罐裝，舊訂單還會出現
+  'HH-POP-05': { name: '藍莓爆薏仁 24g × 5 包', short: '爆薏仁5包', price: 300, dry: true },
 };
 const COLD_FEE = 200, DRY_FEE = 80, CVS_FEE = 60;   // 黑貓冷藏／黑貓常溫／超商店到店，每張訂單一次。 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
