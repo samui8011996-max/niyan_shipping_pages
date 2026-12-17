@@ -1754,6 +1754,15 @@
           <button class="btn btn-secondary" onclick="downloadFarmBcat()">下載黑貓託運單</button>
         </div>
         <div id="farmStatus" class="status" style="margin-top: 12px;">按「重新整理」看訂單，第一次要輸入密碼(跟遊戲名單同一組)</div>
+        <details id="farmSender" class="farm-sender" hidden>
+          <summary></summary>
+          <form onsubmit="saveFarmSender(event)">
+            <label>姓名<input name="name" maxlength="30" autocomplete="off"></label>
+            <label>電話<input name="phone" inputmode="tel" maxlength="20" autocomplete="off"></label>
+            <label class="wide">地址<input name="addr" maxlength="120" autocomplete="off"></label>
+            <button class="btn btn-secondary">儲存</button>
+          </form>
+        </details>
         <div id="farmFilter" class="farm-filter"></div>
         <div id="farmList" class="farm-list"></div>
       </section>

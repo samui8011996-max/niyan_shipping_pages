@@ -121,3 +121,9 @@ CREATE TABLE IF NOT EXISTS farm_orders (
   "更新時間" TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS farm_orders_phone ON farm_orders ("電話", "建立時間");
+
+-- 農場設定(目前只有「寄件人」:黑貓託運單的姓名電話地址 JSON),functions/farm.js 就地建表
+CREATE TABLE IF NOT EXISTS farm_settings (
+  "名稱" TEXT PRIMARY KEY,
+  "內容" TEXT NOT NULL
+);

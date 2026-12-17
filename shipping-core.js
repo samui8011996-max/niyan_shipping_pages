@@ -477,8 +477,9 @@ const MAX_ROWS_PER_FILE = 100;
 // 把一批已排序好的訂單資料寫成一或多份黑貓出貨表 xlsx(超過 MAX_ROWS_PER_FILE 自動分檔);
 // filePrefix 例如 "黑貓出貨表" 或 "黑貓出貨表_A區",回傳實際檔案數與命中的問題訂單數,給呼叫端組出狀態訊息
 // opts.senderName:寄件人名稱(官網訂單用自己的,不寫就是 LINE 的 SENDER_NAME);
+// opts.senderPhone、opts.senderAddr:寄件人電話地址(農場訂單才有,不寫就留空照黑貓帳號預設)
 // row["_代收金額"]:貨到付款要黑貓代收的金額(官網訂單才有,LINE 的列沒有這欄就留空)
-// row["_品名代碼"]、row["_溫層"]:黑貓參數表代碼,只有農場訂單會填(水果不是生活用品)
+// row["_品名代碼"]、row["_品名說明"]、row["_溫層"]:黑貓參數表代碼,只有農場訂單會填(水果不是生活用品)
 function writeBcatFiles(rows, filePrefix, opts = {}) {
   const today = todayStr();
   const total = rows.length;
@@ -511,6 +512,9 @@ function writeBcatFiles(rows, filePrefix, opts = {}) {
       if (row["_代收金額"]) newRow[TEMPLATE_HEADERS.indexOf("代收金額或到付")] = row["_代收金額"];
       newRow[TEMPLATE_HEADERS.indexOf("件數")] = ITEM_COUNT;
       newRow[TEMPLATE_HEADERS.indexOf("品名(詳參數表)")] = row["_品名代碼"] || ITEM_NAME_CODE;
+      if (opts.senderPhone) newRow[TEMPLATE_HEADERS.indexOf(/^09/.test(opts.senderPhone) ? "寄件人手機" : "寄件人電話")] = opts.senderPhone;
+      if (opts.senderAddr) newRow[TEMPLATE_HEADERS.indexOf("寄件人地址")] = opts.senderAddr;
+      if (row["_品名說明"]) newRow[TEMPLATE_HEADERS.indexOf("品名說明")] = row["_品名說明"];
       if (row["_溫層"]) newRow[TEMPLATE_HEADERS.indexOf("溫層(詳參數表)")] = row["_溫層"];
       aoa.push(newRow);
 

@@ -8,7 +8,7 @@
  *   paid    同上 → 回報匯款帳號後五碼
  *   cancel  同上 → 取消訂單；只要出貨幫手還沒按出貨／取貨都可以。轉帳單已付款的會變「待退款」
  * 自己人用(要密碼，跟遊戲名單同一把 LEADS_KEY)：
- *   list / status / track(填黑貓託運單號) / sync(去黑貓查配送進度) / delete
+ *   list / status / track(填黑貓託運單號) / sync(去黑貓查配送進度) / sender(存託運單的寄件人) / delete
  *
  * 配送進度：讀黑貓公開的包裹查詢頁(不是正式 API，黑貓改版就會讀不到，讀不到時訂單照常)。
  *   Pages 沒有排程，所以是客人查訂單、或出貨幫手載入農場訂單時才順便查，同一張 30 分鐘最多查一次；
@@ -37,6 +37,8 @@ const PRODUCTS = {
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
 // 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const PICKUP = '商品備好後會打電話通知你，再請到隱倉咖啡取貨：苗栗縣後龍鎮田心路51號（後龍農會內）。取貨時間：週六、日 10:00–17:00，週一、二 12:00–17:00（週三、四、五公休）。';
+// 黑貓託運單寄件人的預設值(使用者 2026-12-17 同意直接寫)；在出貨幫手改過的話以 farm_settings 那份為準
+const SENDER = { name: 'HIHI 農場', phone: '0918556212', addr: '苗栗縣後龍鎮大山里5鄰80號' };
 const MAX_QTY = 50;
 
 // 取貨 + 付款的組合。home = 黑貓宅配(false 是現場取貨)，atm = 要匯款對帳，first = 一開始的狀態
@@ -92,7 +94,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
       case 'lookup': return await lookup(env.DB, body, waitUntil);
       case 'paid': return await paid(env.DB, body);
       case 'cancel': return await cancel(env.DB, body, mail);
-      case 'list': case 'status': case 'track': case 'sync': case 'delete': {
+      case 'list': case 'status': case 'track': case 'sync': case 'sender': case 'delete': {
         const want = String(env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 LEADS_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
@@ -100,6 +102,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
         if (body.action === 'status') return await setStatus(env.DB, body, mail);
         if (body.action === 'track') return await setTrack(env.DB, body);
         if (body.action === 'sync') return await sync(env.DB, body);
+        if (body.action === 'sender') return await saveSender(env.DB, body);
         return await remove(env.DB, body);
       }
       default: return fail('沒有這個功能');
@@ -126,6 +129,7 @@ async function ensureTable(DB) {
     catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
   }
   await DB.prepare('CREATE INDEX IF NOT EXISTS farm_orders_phone ON farm_orders ("電話", "建立時間")').run();
+  await DB.prepare('CREATE TABLE IF NOT EXISTS farm_settings ("名稱" TEXT PRIMARY KEY, "內容" TEXT NOT NULL)').run();
   tableReady = true;
 }
 
@@ -287,8 +291,9 @@ async function cancel(DB, b, mail) {
 async function list(DB, b) {
   const where = b.all ? '' : `WHERE "狀態" NOT IN (${DONE.map(s => `'${s}'`).join(',')})`;
   const rs = await DB.prepare(`SELECT * FROM farm_orders ${where} ORDER BY id DESC LIMIT 300`).all();
+  const s = await DB.prepare('SELECT "內容" AS v FROM farm_settings WHERE "名稱" = \'寄件人\'').first();
   return json({
-    ok: true, orders: (rs.results || []).map(r => ({
+    ok: true, sender: s ? JSON.parse(s.v) : SENDER, orders: (rs.results || []).map(r => ({
       ...publicOrder(r), bank: undefined, id: r.id, name: r['姓名'], phone: r['電話'], email: r['信箱'], addr: r['地址'] || '', note: r['備註'] || '',
     })),
   });
@@ -323,6 +328,17 @@ async function setTrack(DB, b) {
   const row = await DB.prepare('UPDATE farm_orders SET "託運單號" = ?2, "物流狀態" = NULL, "物流時間" = NULL, "物流查詢時間" = NULL, "更新時間" = ?3 WHERE id = ?1 RETURNING *')
     .bind(Number(b.id), no || null, tw()).first();
   return row ? json({ ok: true, track: no }) : fail('找不到這張訂單');
+}
+
+// 託運單的寄件人。沒改過就用上面的 SENDER
+async function saveSender(DB, b) {
+  const sender = { name: text(b.name, 30), phone: phoneOf(b.phone), addr: text(b.addr, 120) };
+  if (!sender.name) return fail('請填寄件人姓名');
+  if (!/^0\d{8,9}$/.test(sender.phone)) return fail('寄件人電話不正確，請再確認一次');
+  if (sender.addr.length < 8 || !/[縣市]/.test(sender.addr)) return fail('寄件人地址請填完整（含縣市）');
+  await DB.prepare('INSERT INTO farm_settings ("名稱","內容") VALUES (\'寄件人\', ?1) ON CONFLICT("名稱") DO UPDATE SET "內容" = ?1')
+    .bind(JSON.stringify(sender)).run();
+  return json({ ok: true, sender });
 }
 
 async function remove(DB, b) {
