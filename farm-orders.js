@@ -162,7 +162,7 @@ function renderFarmOrders() {
       <div class="farm-act">
         ${next ? `<button class="btn btn-primary" onclick="setFarmStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
         <button class="btn btn-secondary" onclick="copyFarmOrder(${o.id})">複製出貨資料</button>
-        ${FARM_DONE.includes(o.status) ? `<button class="btn btn-secondary" onclick="deleteFarmOrder(${o.id})">刪除</button>` : ""}
+        <button class="btn btn-secondary" onclick="deleteFarmOrder(${o.id})">刪除</button>
         <select aria-label="改狀態" onchange="setFarmStatus(${o.id},this.value)">${FARM_STATUSES.map(s => `<option${s === o.status ? " selected" : ""}>${s}</option>`).join("")}</select>
       </div>
     </div>`;
@@ -297,7 +297,8 @@ async function putFarmTrack(id) {
 
 async function deleteFarmOrder(id) {
   const o = farmOrders.find(x => x.id === id);
-  if (!confirm(`刪除 ${o.no}(${o.name})?客人資料會一起刪掉,不能復原。`)) return;
+  const open = FARM_DONE.includes(o.status) ? "" : o.status === "待退款" ? "⚠ 這張還是「待退款」,請先確認錢已經退給客人。\n\n" : `⚠ 這張還在「${o.status}」,刪掉後客人就查不到這張訂單了。\n\n`;
+  if (!confirm(`${open}刪除 ${o.no}(${o.name})?客人資料會一起刪掉,不能復原。`)) return;
   try {
     await farmCall({ action: "delete", id });
     farmOrders = farmOrders.filter(x => x.id !== id);
