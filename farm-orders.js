@@ -194,7 +194,10 @@ async function farmNews() {
       await reloadFarmList();
     }
     if (first || (farmNewsWait.length && gcCanRemind())) {
-      showFarmNews(farmNewsWait);
+      // 別的分頁已經通知過的就不用再說一次
+      let seen = 0;
+      try { seen = Number(localStorage.getItem(FARM_NEWS_KEY)) || 0; } catch (e) {}
+      showFarmNews(farmNewsWait.filter(e => e.id > seen));
       farmNewsWait = [];
       try { localStorage.setItem(FARM_NEWS_KEY, String(farmNewsAt)); } catch (e) {}
     }
@@ -216,29 +219,52 @@ function showFarmNews(list) {
   const cards = list.length > 3
     ? [{ id: list[list.length - 1].id, title: `農場有 ${list.length} 則新動態`, body: Object.keys(FARM_NEWS_TITLE).map(t => [t, list.filter(e => e.type === t).length]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`).join("、") }]
     : list.map(e => ({ id: e.id, title: FARM_NEWS_TITLE[e.type] || e.type, bad: e.type.includes("取消"), body: [e.no, e.text, e.total && `${farmMoney(e.total)}(${e.how})`].filter(Boolean).join("\n") }));
+  farmSaveCards([...cards.reverse(), ...farmCards().filter(c => !cards.some(n => n.id === c.id))].slice(0, 20));
+  for (const c of cards) gcNotify(c.title, c.body, "farm-" + c.id, false, farmGoOrders);
+}
+// 還沒按 ✕ 的通知存在瀏覽器,重新整理、關掉再開都還在(使用者 2026-12-17);開兩個分頁時按掉一邊,另一邊也會收起來
+const FARM_CARDS_KEY = "farmNewsCards";
+function farmCards() { try { return JSON.parse(localStorage.getItem(FARM_CARDS_KEY)) || []; } catch (e) { return []; } }
+function farmSaveCards(cards) {
+  try { localStorage.setItem(FARM_CARDS_KEY, JSON.stringify(cards)); } catch (e) {}
+  renderFarmNews(cards);
+}
+// 拖過的話放回那個位置。記的是寶寶腳下的高度,對話框變多變少寶寶都不會跑掉
+const FARM_POS_KEY = "farmBabyPos";
+function farmPlaceBaby() {
+  const box = document.getElementById("farmNews");
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(FARM_POS_KEY)); } catch (e) {}
+  if (p && box && !box.hidden) gcApplyPos(box, p.left, p.bottom - box.offsetHeight);
+}
+function farmGoOrders() { farmFilter = "待處理"; switchTab("farm"); }
+function renderFarmNews(cards = farmCards()) {
   let box = document.getElementById("farmNews");
   if (!box) {
+    if (!cards.length) return;
     // 左邊的藍莓寶寶用對話框說(右邊是招福貓);全部關掉寶寶就收起來
     box = Object.assign(document.createElement("aside"), { id: "farmNews", className: "farm-news" });
-    box.innerHTML = `<div class="farm-news-cards" role="status"></div><img class="farm-baby" src="logos/farm-baby.svg" alt="" width="497" height="394">`;
+    box.innerHTML = `<div class="farm-news-cards" role="status"></div><button type="button" class="farm-baby-btn" title="點我看農場訂單,按住可以拖曳"><img class="farm-baby" src="logos/farm-baby.svg" alt="看農場訂單" width="497" height="394" draggable="false"></button>`;
     document.body.appendChild(box);
+    const baby = box.lastChild;
+    baby.onclick = farmGoOrders;
+    gcSetupDrag(box, baby, (left, top) => {
+      try { localStorage.setItem(FARM_POS_KEY, JSON.stringify({ left, bottom: top + box.offsetHeight })); } catch (e) {}
+    });
+    window.addEventListener("resize", farmPlaceBaby);
   }
-  const say = box.firstChild, close = el => { el.remove(); box.hidden = !say.children.length; };
-  box.hidden = false;
-  for (const c of cards) {
-    const el = document.createElement("div");
-    el.className = "farm-news-card" + (c.bad ? " bad" : "");
-    el.innerHTML = `<button type="button" class="go"><b>${escapeHtml(c.title)}</b><span>${escapeHtml(c.body)}</span></button><button type="button" class="x" aria-label="關掉">✕</button>`;
-    const go = () => { close(el); farmFilter = "待處理"; switchTab("farm"); };
-    el.querySelector(".go").onclick = go;
-    el.querySelector(".x").onclick = () => close(el);
-    say.prepend(el);
-    while (say.children.length > 4) say.lastChild.remove();
-    gcNotify(c.title, c.body, "farm-" + c.id, false, go);
-  }
+  box.hidden = !cards.length;
+  box.firstChild.innerHTML = cards.map(c => `<div class="farm-news-card${c.bad ? " bad" : ""}">
+    <button type="button" class="go"><b>${escapeHtml(c.title)}</b><span>${escapeHtml(c.body)}</span></button>
+    <button type="button" class="x" aria-label="關掉" data-id="${Number(c.id)}">✕</button></div>`).join("");
+  farmPlaceBaby();
+  box.querySelectorAll(".go").forEach(b => { b.onclick = farmGoOrders; });
+  box.querySelectorAll(".x").forEach(b => { b.onclick = () => farmSaveCards(farmCards().filter(c => c.id !== Number(b.dataset.id))); });
 }
 
 function setupFarmNews() {
+  renderFarmNews();
+  window.addEventListener("storage", e => { if (e.key === FARM_CARDS_KEY) renderFarmNews(); });
   farmNews();
   setInterval(farmNews, 20 * 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) farmNews(); });

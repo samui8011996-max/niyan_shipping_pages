@@ -57,10 +57,13 @@
 .farm-news-card.bad b { color: #c62828; }
 .farm-news-card .go span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
 .farm-news-card .x { position: absolute; top: 0; right: 0; width: 40px; height: 40px; border: 0; background: none; color: #777; font-size: 15px; cursor: pointer; }
-.farm-baby { display: block; width: 130px; height: auto; margin: 4px auto 0; animation: farm-hi 2.4s ease-in-out infinite; }
+.farm-baby-btn { display: block; margin: 4px auto 0; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+.farm-news.dragging { opacity: .85; }
+.farm-news.dragging .farm-baby-btn { cursor: grabbing; }
+.farm-baby { display: block; width: 130px; height: auto; animation: farm-hi 2.4s ease-in-out infinite; }
 @keyframes farm-hi { 0%, 100% { transform: rotate(0); } 50% { transform: translateY(-5px) rotate(3deg); } }
 @keyframes farm-pop { from { opacity: 0; transform: translateY(8px); } }
-@media (max-width: 1480px) { .farm-news { top: auto; bottom: 16px; left: 12px; transform: none; } .farm-baby { width: 96px; margin-left: 10px; } .farm-news-card:last-child::after { left: 58px; } }
+@media (max-width: 1480px) { .farm-news { top: auto; bottom: 16px; left: 12px; transform: none; } .farm-baby-btn { margin-left: 10px; } .farm-baby { width: 96px; } .farm-news-card:last-child::after { left: 58px; } }
 @media (prefers-reduced-motion: reduce) { .farm-baby, .farm-news-card { animation: none; } }
 /* 對帳區 */
 #tab-farm .farm-recon-pill { border: 2px solid var(--accent); font-weight: 700; }

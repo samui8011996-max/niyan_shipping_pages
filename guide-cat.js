@@ -424,15 +424,15 @@ function gcApplyPos(el, left, top) {
   el.style.transform = "none";
   return { left, top };
 }
-function gcSetupDrag(el) {
-  const handle = el.querySelector(".gc-cat-btn");
+// handle / save 可換:農場的藍莓寶寶(farm-orders.js)也用這支
+function gcSetupDrag(el, handle = el.querySelector(".gc-cat-btn"), save = gcSavePos) {
   let startX = 0, startY = 0, startLeft = 0, startTop = 0, moved = false;
   const onMove = (e) => {
     const dx = e.clientX - startX, dy = e.clientY - startY;
     if (!moved && Math.hypot(dx, dy) < 4) return;
     if (!moved) { moved = true; el.classList.add("dragging"); }
     const pos = gcApplyPos(el, startLeft + dx, startTop + dy);
-    gcSavePos(pos.left, pos.top);
+    save(pos.left, pos.top);
   };
   const onUp = () => {
     document.removeEventListener("pointermove", onMove);
