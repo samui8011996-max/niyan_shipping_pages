@@ -23,6 +23,9 @@ setupSplitButtons();
 // 出貨小助手貓(右邊那隻招福貓,每 2 小時提醒看蝦皮訊息)
 setupGuideCat();
 
+// 農場新訂單／取消的即時通知(要用到貓的通知功能,排在後面)
+setupFarmNews();
+
 // 品項簡寫:先畫出空白提示
 renderAbbr();
 

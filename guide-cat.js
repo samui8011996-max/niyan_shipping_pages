@@ -106,7 +106,8 @@ function gcSyncNotifyToggle() {
   hint.style.display = msg ? "" : "none";
 }
 
-function gcNotify(title, body, tag, force) {
+// onClick:點通知後要多做的事(例如切到農場訂單)
+function gcNotify(title, body, tag, force, onClick) {
   if (!gcNotifySupported() || Notification.permission !== "granted") return;
   if (!gcNotifyOn()) return;
   if (!force && !gcCanRemind()) return;
@@ -116,7 +117,7 @@ function gcNotify(title, body, tag, force) {
       icon: "icon.png",
       requireInteraction: true,   // 不會自己消失,要人按掉
     });
-    n.onclick = () => { window.focus(); n.close(); };
+    n.onclick = () => { window.focus(); n.close(); if (onClick) onClick(); };
   } catch (e) {
     console.warn("桌面通知失敗:", e);
   }

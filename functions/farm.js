@@ -4,11 +4,11 @@
  *
  * 客人用(不用密碼)：
  *   create  送出訂單。金額一律由這裡的 PRODUCTS 重算，不相信前端送來的價格
- *   lookup  訂單編號 + 電話或信箱 → 看自己的訂單(不回姓名地址)
- *   paid    同上 → 回報匯款帳號後五碼
+ *   lookup  電話或信箱 → 那支電話的所有訂單(最近 50 張)；有給訂單編號就只回那一張。都不回姓名地址
+ *   paid    訂單編號 + 電話或信箱 → 回報匯款帳號後五碼
  *   cancel  同上 → 取消訂單；只要出貨幫手還沒按出貨／取貨都可以。轉帳單已付款的會變「待退款」
  * 自己人用(要密碼，跟遊戲名單同一把 LEADS_KEY)：
- *   list / status / track(填黑貓託運單號) / sync(去黑貓查配送進度) / sender(存託運單的寄件人) / delete
+ *   list / status / track(填黑貓託運單號) / sync(去黑貓查配送進度) / sender(存託運單的寄件人) / news(客人剛做了什麼，給通知用) / delete
  *
  * 配送進度：讀黑貓公開的包裹查詢頁(不是正式 API，黑貓改版就會讀不到，讀不到時訂單照常)。
  *   Pages 沒有排程，所以是客人查訂單、或出貨幫手載入農場訂單時才順便查，同一張 30 分鐘最多查一次；
@@ -94,7 +94,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
       case 'lookup': return await lookup(env.DB, body, waitUntil);
       case 'paid': return await paid(env.DB, body);
       case 'cancel': return await cancel(env.DB, body, mail);
-      case 'list': case 'status': case 'track': case 'sync': case 'sender': case 'delete': {
+      case 'list': case 'status': case 'track': case 'sync': case 'sender': case 'news': case 'delete': {
         const want = String(env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 LEADS_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
@@ -102,6 +102,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
         if (body.action === 'status') return await setStatus(env.DB, body, mail);
         if (body.action === 'track') return await setTrack(env.DB, body);
         if (body.action === 'sync') return await sync(env.DB, body);
+        if (body.action === 'news') return await news(env.DB, body);
         if (body.action === 'sender') return await saveSender(env.DB, body);
         return await remove(env.DB, body);
       }
@@ -130,6 +131,8 @@ async function ensureTable(DB) {
   }
   await DB.prepare('CREATE INDEX IF NOT EXISTS farm_orders_phone ON farm_orders ("電話", "建立時間")').run();
   await DB.prepare('CREATE TABLE IF NOT EXISTS farm_settings ("名稱" TEXT PRIMARY KEY, "內容" TEXT NOT NULL)').run();
+  // 客人的動作(新訂單／取消／回報後五碼)，出貨幫手每 20 秒問有沒有比上次更新的，沒有新的就幾乎不花 D1 額度
+  await DB.prepare('CREATE TABLE IF NOT EXISTS farm_events (id INTEGER PRIMARY KEY AUTOINCREMENT, "訂單編號" TEXT NOT NULL, "動作" TEXT NOT NULL, "時間" TEXT NOT NULL)').run();
   tableReady = true;
 }
 
@@ -148,6 +151,30 @@ const publicOrder = r => ({
   bank: PAYS[r['付款方式']].atm && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
   canCancel: CAN_CANCEL.includes(r['狀態']),
 });
+
+// 記不進去只是少一則通知，不能害客人的訂單失敗
+async function addEvent(DB, no, type) {
+  try { await DB.prepare('INSERT INTO farm_events ("訂單編號","動作","時間") VALUES (?1,?2,?3)').bind(no, type, tw()).run(); }
+  catch (e) { console.error('通知記錄失敗', no, e.message); }
+}
+
+// after = 上次看到第幾則；沒帶(這台第一次用)就從現在開始，不補以前的
+async function news(DB, b) {
+  const after = Number(b.after);
+  if (b.after == null || !Number.isInteger(after)) {
+    const m = await DB.prepare('SELECT MAX(id) AS n FROM farm_events').first();
+    return json({ ok: true, last: m.n || 0, events: [] });
+  }
+  const rs = await DB.prepare(
+    'SELECT e.id, e."訂單編號" AS no, e."動作" AS type, o."品項" AS items, o."總額" AS total, o."付款方式" AS pay FROM farm_events e ' +
+    'LEFT JOIN farm_orders o ON o."訂單編號" = e."訂單編號" WHERE e.id > ?1 ORDER BY e.id LIMIT 50').bind(after).all();
+  const events = (rs.results || []).map(r => ({
+    id: r.id, no: r.no, type: r.type, total: r.total,
+    text: r.items ? JSON.parse(r.items).map(i => `${i.short} x${i.qty}`).join('、') : '',
+    how: r.pay ? `${PAYS[r.pay].home ? '黑貓宅配' : '現場取貨'}・${PAYS[r.pay].name}` : '',
+  }));
+  return json({ ok: true, last: events.length ? events[events.length - 1].id : after, events });
+}
 
 async function create(DB, b, mail) {
   if (b.website) return fail('送出失敗，請重新整理再試');   // 隱藏欄位，只有機器人會填
@@ -190,7 +217,10 @@ async function create(DB, b, mail) {
       'INSERT INTO farm_orders ("訂單編號","送單碼","姓名","電話","信箱","地址","備註","付款方式","品項","總額","狀態","建立時間","更新時間") ' +
       'VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12) ON CONFLICT DO NOTHING RETURNING *'
     ).bind(orderNo(), token, name, phone, email, addr, text(b.note, 200), b.pay, JSON.stringify(items), total, pay.first, t).first();
-    if (row) return json({ ok: true, mailed: mail(row, 'created'), order: publicOrder(row) });
+    if (row) {
+      await addEvent(DB, row['訂單編號'], '新訂單');
+      return json({ ok: true, mailed: mail(row, 'created'), order: publicOrder(row) });
+    }
     const dup = await DB.prepare('SELECT * FROM farm_orders WHERE "送單碼" = ?1').bind(token).first();
     if (dup) return json({ ok: true, order: publicOrder(dup) });
   }
@@ -206,6 +236,7 @@ const findOwn = (DB, b) => {
 const NOT_FOUND = '找不到訂單，請確認訂單編號和電話（或信箱）';
 
 async function lookup(DB, b, waitUntil) {
+  if (!text(b.no, 20)) return await lookupAll(DB, b, waitUntil);
   const r = await findOwn(DB, b);
   if (!r) return fail(NOT_FOUND);
   // 黑貓慢的時候客人最多等 2.5 秒，先看到原本的進度，剩下的在背景查完
@@ -213,6 +244,19 @@ async function lookup(DB, b, waitUntil) {
   waitUntil(job);
   const [fresh] = await Promise.race([job, new Promise(ok => setTimeout(ok, 2500, []))]);
   return json({ ok: true, order: publicOrder(fresh || r) });
+}
+
+// 只給電話或信箱 → 列出全部，新的在前
+async function lookupAll(DB, b, waitUntil) {
+  const c = String(b.contact ?? ''), byMail = c.includes('@'), who = byMail ? mailOf(c) : phoneOf(c);
+  if (byMail ? !isMail(who) : !/^0\d{8,9}$/.test(who)) return fail('請填寫訂購時的電話或信箱');
+  const col = byMail ? '信箱' : '電話';
+  const all = (await DB.prepare(`SELECT * FROM farm_orders WHERE "${col}" = ?1 ORDER BY id DESC LIMIT 50`).bind(who).all()).results || [];
+  if (!all.length) return fail('找不到訂單，請確認電話（或信箱）是訂購時填的那一個');
+  const job = refreshTrace(DB, TRACE_GAP.customer, `"${col}" = ?3`, [who]);
+  waitUntil(job);
+  const fresh = await Promise.race([job, new Promise(ok => setTimeout(ok, 2500, []))]);
+  return json({ ok: true, orders: all.map(r => publicOrder(fresh.find(f => f.id === r.id) || r)) });
 }
 
 /* ---------- 黑貓配送進度 ---------- */
@@ -273,7 +317,9 @@ async function paid(DB, b) {
   const row = await DB.prepare(
     'UPDATE farm_orders SET "後五碼" = ?2, "狀態" = \'待對帳\', "更新時間" = ?3 ' +
     'WHERE id = ?1 AND "狀態" IN (\'待付款\',\'待對帳\') RETURNING *').bind(r.id, last5, tw()).first();
-  return row ? json({ ok: true, order: publicOrder(row) }) : fail('這張訂單已經處理過了，不用再回報');
+  if (!row) return fail('這張訂單已經處理過了，不用再回報');
+  if (r['後五碼'] !== last5) await addEvent(DB, r['訂單編號'], '已回報匯款');
+  return json({ ok: true, order: publicOrder(row) });
 }
 
 // 已經匯款(填過後五碼，或農場已對帳)的轉帳單 → 待退款，其他直接取消
@@ -284,6 +330,7 @@ async function cancel(DB, b, mail) {
     `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" IN ('transfer','pickup_transfer') AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
     `WHERE id = ?1 AND "狀態" IN (${CAN_CANCEL.map(s => `'${s}'`).join(',')}) RETURNING *`).bind(r.id, tw()).first();
   if (!row) return fail(['已出貨', '已送達'].includes(r['狀態']) ? '商品已經寄出，不能取消了' : '這張訂單不能再取消');
+  await addEvent(DB, row['訂單編號'], row['狀態'] === '待退款' ? '取消要退款' : '客人取消');
   return json({ ok: true, mailed: mail(row, row['狀態'] === '待退款' ? 'refunding' : 'cancelled'), order: publicOrder(row) });
 }
 

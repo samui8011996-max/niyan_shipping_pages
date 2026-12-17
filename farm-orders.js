@@ -2,7 +2,8 @@
 // HIHI 農場訂單(2026-12-16)
 // 農場購買頁 hihifarmhoulong.com/shop.html 的訂單,存在 D1 farm_orders,由 functions/farm.js 收單。
 // 有客人姓名電話地址,所以跟遊戲名單用同一把密碼(LEADS_KEY),這台瀏覽器輸入過一次就記住。
-// 不輪詢(省 D1 額度):打開出貨幫手時查一次、切到這個分頁查一次,其他時候按「重新整理」。
+// 打開出貨幫手、切到這個分頁、按「重新整理」時讀整份名單;平常每 20 秒只問一句「有沒有新動作」(farmNews),
+// 有新訂單／取消／回報匯款才重讀名單並跳通知,所以很省 D1 額度。
 // ===================================================================
 const FARM_STATUSES = ["待付款", "待對帳", "待出貨", "待取貨", "待退款", "已出貨", "已送達", "已取貨", "已取消"];
 const FARM_DONE = ["已出貨", "已送達", "已取貨", "已取消"];
@@ -73,13 +74,16 @@ const farmItems = o => o.items.map(i => `${i.short} x${i.qty}`).join("、");
 const farmMoney = n => "$" + Number(n).toLocaleString("en-US");
 
 function renderFarmOrders() {
+  // 名單會自己更新,單號打到一半的字要留著
+  const typing = document.activeElement?.closest?.(".farm-track") ? document.activeElement.id : "";
+  const drafts = [...document.querySelectorAll(".farm-track input")].filter(i => i.value !== i.defaultValue).map(i => [i.id, i.value]);
   const open = farmOpen();
   const badge = document.getElementById("farmCount");
   badge.textContent = open.length;
   badge.hidden = !open.length;
 
   const groups = [["待處理", open], ...["待付款", "待對帳", "待出貨", "待取貨", "待退款"].map(s => [s, farmOrders.filter(o => o.status === s)]),
-    ["已完成", farmOrders.filter(o => FARM_DONE.includes(o.status))]];
+    ["已完成", farmOrders.filter(o => FARM_DONE.includes(o.status) && o.status !== "已取消")], ["已取消", farmOrders.filter(o => o.status === "已取消")]];
   document.getElementById("farmFilter").innerHTML = groups.map(([n, l]) =>
     `<button type="button" class="fmt-pill${n === farmFilter ? " active" : ""}"${n === "待處理" ? "" : ` data-s="${n}"`} onclick="farmFilter='${n}';renderFarmOrders()">${n} ${l.length}</button>`).join("");
 
@@ -110,6 +114,78 @@ function renderFarmOrders() {
       </div>
     </div>`;
   }).join("") || `<div class="attn-empty">沒有訂單</div>`;
+  for (const [id, v] of drafts) { const i = document.getElementById(id); if (i) i.value = v; }
+  if (typing) document.getElementById(typing)?.focus();
+}
+
+// ---------- 即時通知 ----------
+// 上班時間(gcCanRemind:週一到週五 9~18 點)才跳通知;下班時進來的先留著,等上班再一次通知。
+const FARM_NEWS_KEY = "farmNewsLast";   // 這台瀏覽器通知到第幾則
+const FARM_NEWS_TITLE = { "新訂單": "🛒 農場新訂單", "客人取消": "✕ 客人取消訂單", "取消要退款": "✕ 客人取消訂單,要退款", "已回報匯款": "💰 客人已回報匯款" };
+let farmNewsAt = null, farmNewsWait = [], farmNewsBusy = false;
+
+async function farmNews() {
+  if (farmNewsBusy || !leadsGetKey() || (!gcCanRemind() && document.hidden)) return;
+  farmNewsBusy = true;
+  try {
+    if (farmNewsAt === null) {
+      let s = null;
+      try { s = localStorage.getItem(FARM_NEWS_KEY); } catch (e) {}
+      if (s !== null) farmNewsAt = Number(s);
+    }
+    const { last, events } = await farmCall({ action: "news", after: farmNewsAt });
+    const first = farmNewsAt === null;
+    farmNewsAt = last;
+    if (events.length) {
+      farmNewsWait.push(...events);
+      await reloadFarmList();
+    }
+    if (first || (farmNewsWait.length && gcCanRemind())) {
+      showFarmNews(farmNewsWait);
+      farmNewsWait = [];
+      try { localStorage.setItem(FARM_NEWS_KEY, String(farmNewsAt)); } catch (e) {}
+    }
+  } catch (e) { console.warn("農場通知:", e.message); }
+  farmNewsBusy = false;
+}
+
+async function reloadFarmList() {
+  const data = await farmCall({ action: "list", all: document.getElementById("tab-farm").classList.contains("active") });
+  farmOrders = data.orders;
+  farmSender = data.sender;
+  showFarmSender();
+  renderFarmOrders();
+}
+
+function showFarmNews(list) {
+  if (!list.length) return;
+  // 一次太多(例如隔了一個週末)就合成一則
+  const cards = list.length > 3
+    ? [{ id: list[list.length - 1].id, title: `農場有 ${list.length} 則新動態`, body: Object.keys(FARM_NEWS_TITLE).map(t => [t, list.filter(e => e.type === t).length]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`).join("、") }]
+    : list.map(e => ({ id: e.id, title: FARM_NEWS_TITLE[e.type] || e.type, bad: e.type.includes("取消"), body: [e.no, e.text, e.total && `${farmMoney(e.total)}(${e.how})`].filter(Boolean).join("\n") }));
+  let box = document.getElementById("farmNews");
+  if (!box) {
+    box = Object.assign(document.createElement("div"), { id: "farmNews", className: "farm-news" });
+    box.setAttribute("role", "status");
+    document.body.appendChild(box);
+  }
+  for (const c of cards) {
+    const el = document.createElement("div");
+    el.className = "farm-news-card" + (c.bad ? " bad" : "");
+    el.innerHTML = `<button type="button" class="go"><b>${escapeHtml(c.title)}</b><span>${escapeHtml(c.body)}</span></button><button type="button" class="x" aria-label="關掉">✕</button>`;
+    const go = () => { el.remove(); farmFilter = "待處理"; switchTab("farm"); };
+    el.querySelector(".go").onclick = go;
+    el.querySelector(".x").onclick = () => el.remove();
+    box.prepend(el);
+    while (box.children.length > 4) box.lastChild.remove();
+    gcNotify(c.title, c.body, "farm-" + c.id, false, go);
+  }
+}
+
+function setupFarmNews() {
+  farmNews();
+  setInterval(farmNews, 20 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) farmNews(); });
 }
 
 async function setFarmStatus(id, status) {
@@ -152,6 +228,7 @@ async function putFarmTrack(id) {
   try {
     o.track = (await farmCall({ action: "track", id, track: el.value })).track;
     o.trace = o.traceTime = "";
+    el.value = el.defaultValue = o.track;
     setStatus("farmStatus", "success", o.track ? `✓ ${o.no} 單號 ${o.track} 已儲存,客人查訂單看得到` : `✓ ${o.no} 單號已清除`);
     return true;
   } catch (x) { setStatus("farmStatus", "error", `✗ ${o.no}:${x.message}`); return false; }

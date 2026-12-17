@@ -43,3 +43,11 @@
 .farm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .farm-act .btn { padding: 8px 14px; font-size: 13px; width: auto; flex: none; }
 .farm-act select { margin-left: auto; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font: inherit; font-size: 13px; }
+/* 即時通知卡：任何分頁都看得到，點了切到農場訂單，不會自己消失 */
+.farm-news { position: fixed; top: 16px; left: 50%; z-index: 900; display: grid; gap: 10px; width: min(420px, calc(100vw - 24px)); transform: translateX(-50%); }
+.farm-news-card { display: flex; align-items: flex-start; border-radius: 14px; border-left: 7px solid #2e7d32; background: #fff; color: #222; box-shadow: 0 10px 34px rgba(0,0,0,.38); }
+.farm-news-card.bad { border-left-color: #c62828; }
+.farm-news-card .go { flex: 1; min-width: 0; padding: 14px 4px 14px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.farm-news-card b { display: block; font-size: 17px; }
+.farm-news-card span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.farm-news-card .x { min-width: 44px; min-height: 44px; border: 0; background: none; color: #666; font-size: 17px; cursor: pointer; }

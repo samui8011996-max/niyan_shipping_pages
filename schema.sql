@@ -127,3 +127,11 @@ CREATE TABLE IF NOT EXISTS farm_settings (
   "名稱" TEXT PRIMARY KEY,
   "內容" TEXT NOT NULL
 );
+
+-- 農場客人的動作(新訂單／客人取消／取消要退款／已回報匯款),出貨幫手即時通知用,functions/farm.js 就地建表
+CREATE TABLE IF NOT EXISTS farm_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  "訂單編號" TEXT NOT NULL,
+  "動作" TEXT NOT NULL,
+  "時間" TEXT NOT NULL
+);
