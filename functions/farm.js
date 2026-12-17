@@ -16,11 +16,13 @@
  *   待出貨、已出貨的單有填單號就會查：黑貓收到貨 → 已出貨，「順利送達」→ 已送達。填單號的當下也會馬上查一次。
  *
  * 訂單有客人姓名電話地址，兩把密碼都沒設時 list 一律拒絕，不會變成公開。
+ * bk- 開頭的是採果預約，寫在 _farm-booking.js
  * 寄信：下單、出貨、取消、退款會寄信給客人。透過農場 Gmail 的 Apps Script 寄，
  *   Pages 環境變數 FARM_MAIL_URL(網址)、FARM_MAIL_KEY(暗號)；沒設定就不寄，訂單照收。
  *
  * 改價錢：這裡的 PRODUCTS 和農場網站 shop.js 的 PRODUCTS 要一起改(對不起來時客人會被擋下並提示重新整理)。
  */
+import { bookingTable, bookings, dayText, days, book, findBookings, cancelBooking, offBooking, removeBooking } from './_farm-booking.js';
 
 // 宅配每張訂單加一次運費(使用者 2026-12-17)：有水果走黑貓冷藏 COLD_FEE；dry = 常溫商品，整張單都是 dry 收 DRY_FEE。short = 出貨時看的簡寫
 const PRODUCTS = {
@@ -69,13 +71,13 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
-const json = o => new Response(JSON.stringify(o), {
+export const json = o => new Response(JSON.stringify(o), {
   headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS },
 });
-const fail = (error, more) => json({ ok: false, error, ...more });
-const tw = (ms = Date.now()) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ');
-const text = (v, max) => String(v ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim().slice(0, max);
-const phoneOf = v => String(v ?? '').replace(/\D/g, '').replace(/^886/, '0');
+export const fail = (error, more) => json({ ok: false, error, ...more });
+export const tw = (ms = Date.now()) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+export const text = (v, max) => String(v ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim().slice(0, max);
+export const phoneOf = v => String(v ?? '').replace(/\D/g, '').replace(/^886/, '0');
 
 const mailOf = v => String(v ?? '').trim().toLowerCase();
 const isMail = v => v.length <= 100 && /^[^\s@<>"',;:()\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v);
@@ -102,10 +104,17 @@ export async function onRequestPost({ request, env, waitUntil }) {
       case 'lookup': return await lookup(env.DB, body, waitUntil);
       case 'paid': return await paid(env.DB, body);
       case 'cancel': return await cancel(env.DB, body, mail);
+      case 'bk-days': return await days(env.DB);
+      case 'bk-create': return await book(env.DB, body);
+      case 'bk-find': return await findBookings(env.DB, body);
+      case 'bk-cancel': return await cancelBooking(env.DB, body);
+      case 'bk-off': case 'bk-del':
       case 'list': case 'status': case 'track': case 'sync': case 'sender': case 'news': case 'delete': {
         const want = String(env.FARM_KEY || env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 FARM_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
+        if (body.action === 'bk-off') return await offBooking(env.DB, body);
+        if (body.action === 'bk-del') return await removeBooking(env.DB, body);
         if (body.action === 'list') return await list(env.DB, body);
         if (body.action === 'status') return await setStatus(env.DB, body, mail);
         if (body.action === 'track') return await setTrack(env.DB, body, waitUntil);
@@ -141,14 +150,15 @@ async function ensureTable(DB) {
   await DB.prepare('CREATE TABLE IF NOT EXISTS farm_settings ("名稱" TEXT PRIMARY KEY, "內容" TEXT NOT NULL)').run();
   // 客人的動作(新訂單／取消／回報後五碼)，出貨幫手每 20 秒問有沒有比上次更新的，沒有新的就幾乎不花 D1 額度
   await DB.prepare('CREATE TABLE IF NOT EXISTS farm_events (id INTEGER PRIMARY KEY AUTOINCREMENT, "訂單編號" TEXT NOT NULL, "動作" TEXT NOT NULL, "時間" TEXT NOT NULL)').run();
+  await bookingTable(DB);
   tableReady = true;
 }
 
 // 不含 0/O、1/I/L，客人念電話或手抄才不會錯
-function orderNo() {
+export function orderNo(head = 'HH') {
   const abc = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
   const r = crypto.getRandomValues(new Uint8Array(5));
-  return 'HH' + tw().slice(5, 10).replace('-', '') + [...r].map(n => abc[n % abc.length]).join('');
+  return head + tw().slice(5, 10).replace('-', '') + [...r].map(n => abc[n % abc.length]).join('');
 }
 
 // 給後台的配送進度
@@ -165,7 +175,7 @@ const publicOrder = r => ({
 });
 
 // 記不進去只是少一則通知，不能害客人的訂單失敗
-async function addEvent(DB, no, type) {
+export async function addEvent(DB, no, type) {
   try { await DB.prepare('INSERT INTO farm_events ("訂單編號","動作","時間") VALUES (?1,?2,?3)').bind(no, type, tw()).run(); }
   catch (e) { console.error('通知記錄失敗', no, e.message); }
 }
@@ -178,11 +188,11 @@ async function news(DB, b) {
     return json({ ok: true, last: m.n || 0, events: [] });
   }
   const rs = await DB.prepare(
-    'SELECT e.id, e."訂單編號" AS no, e."動作" AS type, o."品項" AS items, o."總額" AS total, o."付款方式" AS pay FROM farm_events e ' +
-    'LEFT JOIN farm_orders o ON o."訂單編號" = e."訂單編號" WHERE e.id > ?1 ORDER BY e.id LIMIT 50').bind(after).all();
+    'SELECT e.id, e."訂單編號" AS no, e."動作" AS type, o."品項" AS items, o."總額" AS total, o."付款方式" AS pay, b."日期" AS day, b."時段" AS slot, b."大人" + b."小孩" AS people FROM farm_events e ' +
+    'LEFT JOIN farm_orders o ON o."訂單編號" = e."訂單編號" LEFT JOIN farm_bookings b ON b."預約編號" = e."訂單編號" WHERE e.id > ?1 ORDER BY e.id LIMIT 50').bind(after).all();
   const events = (rs.results || []).map(r => ({
     id: r.id, no: r.no, type: r.type, total: r.total,
-    text: r.items ? JSON.parse(r.items).map(i => `${i.short} x${i.qty}`).join('、') : '',
+    text: r.items ? JSON.parse(r.items).map(i => `${i.short} x${i.qty}`).join('、') : r.day ? `${dayText(r.day)}${r.slot} ${r.people} 人` : '',
     how: r.pay ? `${{ home: '黑貓宅配', cvs: '超商取貨', pickup: '現場取貨' }[shipOf(PAYS[r.pay])]}・${PAYS[r.pay].name}` : '',
   }));
   return json({ ok: true, last: events.length ? events[events.length - 1].id : after, events });
@@ -362,7 +372,7 @@ async function list(DB, b) {
   const rs = await DB.prepare(`SELECT * FROM farm_orders ${where} ORDER BY id DESC LIMIT 300`).all();
   const s = await DB.prepare('SELECT "內容" AS v FROM farm_settings WHERE "名稱" = \'寄件人\'').first();
   return json({
-    ok: true, sender: s ? JSON.parse(s.v) : SENDER, orders: (rs.results || []).map(r => ({
+    ok: true, bookings: await bookings(DB), sender: s ? JSON.parse(s.v) : SENDER, orders: (rs.results || []).map(r => ({
       ...publicOrder(r), ...traceOf(r), bank: undefined, id: r.id, name: r['姓名'], phone: r['電話'], email: r['信箱'], addr: r['地址'] || '', note: r['備註'] || '',
       reportAt: r['回報時間'] || '', checkAt: r['對帳時間'] || '',
     })),

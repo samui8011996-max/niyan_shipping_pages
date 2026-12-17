@@ -13,6 +13,7 @@ const FARM_CVS_URL = { "7-11": "https://eservice.7-11.com.tw/e-tracking/search.a
 const farmTrackName = o => o.ship === "cvs" ? "寄件代碼" : "黑貓單號";
 const FARM_TRACK_URL = no => `https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${encodeURIComponent(no)}&ReturnUrl=Trace.aspx`;
 let farmOrders = [];
+let farmBookings = [];   // 採果預約(functions/_farm-booking.js)
 let farmSender = null;   // 託運單寄件人 { name, phone, addr },預設值在 functions/farm.js,在這裡改過的存 D1
 let farmFilter = "待處理";
 
@@ -46,6 +47,7 @@ async function loadFarmOrders(quiet, force) {
     const data = await farmCall({ action: "list", key, all: !quiet });
     farmSetKey(key);
     farmOrders = data.orders;
+    farmBookings = data.bookings;
     farmSender = data.sender;
     showFarmSender();
     renderFarmOrders();
@@ -122,6 +124,31 @@ function filterFarmRecon(q) {
   document.querySelectorAll(".farm-recon tbody tr").forEach(r => { r.hidden = !!k && !r.dataset.q.includes(k); });
 }
 
+// ---------- 採果預約:一天一張表 ----------
+const farmComing = () => farmBookings.filter(b => b.status === "已預約" && b.date >= todayStr("-"));
+function renderFarmBookings() {
+  const coming = farmComing(), rest = farmBookings.filter(b => !coming.includes(b));
+  const table = l => `<table><thead><tr><th>時段</th><th>姓名</th><th>電話</th><th>人數</th><th>備註</th><th></th></tr></thead><tbody>
+    ${l.map(b => `<tr><td data-l="時段" class="when">${coming.includes(b) ? b.slot : `${b.day}${b.slot}`}</td><td data-l="姓名">${escapeHtml(b.name)}</td><td data-l="電話">${escapeHtml(b.phone)}</td>
+      <td data-l="人數">大人 ${b.adults}${b.kids ? `、小孩 ${b.kids}` : ""}</td><td data-l="備註" class="note">${escapeHtml(b.note) || "—"}</td>
+      <td class="do">${coming.includes(b) ? `<button class="btn btn-secondary" onclick="dropFarmBooking(${b.id},'bk-off')">取消預約</button>` : `${b.status === "已取消" ? "已取消　" : ""}<button class="btn btn-secondary" onclick="dropFarmBooking(${b.id},'bk-del')">刪除</button>`}</td></tr>`).join("")}</tbody></table>`;
+  document.getElementById("farmList").innerHTML = [...new Set(coming.map(b => b.date))].map(d => {
+    const l = coming.filter(b => b.date === d);
+    return `<section class="farm-recon" data-s="${l.length >= l[0].cap ? "待退款" : "待出貨"}"><h3><span class="farm-state">${l[0].day}</span><span><b>${l.length}／${l[0].cap}</b> 組${l.length >= l[0].cap ? "　額滿" : ""}</span><span>共 ${l.reduce((s, b) => s + b.adults + b.kids, 0)} 人</span></h3>${table(l)}</section>`;
+  }).join("") + (coming.length ? "" : `<div class="attn-empty">目前沒有採果預約</div>`)
+    + (rest.length ? `<details class="farm-recon" data-s="已取消"><summary>已取消和已過的預約 ${rest.length} 筆(近 30 天)</summary>${table(rest)}</details>` : "");
+}
+async function dropFarmBooking(id, action) {
+  const b = farmBookings.find(x => x.id === id), off = action === "bk-off";
+  if (!confirm(off ? `取消 ${b.day}${b.slot} ${b.name} 的預約?系統不會通知客人,請記得打電話:${b.phone}` : `刪除 ${b.name} 的預約資料?刪掉不能復原。`)) return;
+  try {
+    await farmCall({ action, id });
+    if (off) b.status = "已取消"; else farmBookings = farmBookings.filter(x => x.id !== id);
+    setStatus("farmStatus", "success", off ? `✓ 已取消 ${b.name} 的預約,名額已經空出來` : "✓ 已刪除");
+  } catch (e) { setStatus("farmStatus", "error", "✗ " + e.message); }
+  renderFarmOrders();
+}
+
 function renderFarmOrders() {
   const findingPay = document.activeElement?.id === "farmReconQ";
   // 名單會自己更新,單號打到一半的字要留著
@@ -136,8 +163,14 @@ function renderFarmOrders() {
     ["已完成", farmOrders.filter(o => FARM_DONE.includes(o.status) && o.status !== "已取消")], ["已取消", farmOrders.filter(o => o.status === "已取消")]];
   const recon = farmFilter === "對帳區";
   document.getElementById("farmFilter").innerHTML = groups.map(([n, l]) =>
-    `<button type="button" class="fmt-pill${n === farmFilter ? " active" : ""}"${n === "待處理" ? "" : ` data-s="${n}"`} onclick="farmFilter='${n}';renderFarmOrders()">${n} ${l.length}</button>`).join("")
-    + `<button type="button" class="fmt-pill farm-recon-pill${recon ? " active" : ""}" onclick="farmFilter='對帳區';renderFarmOrders()">對帳區</button>`;
+    `<button type="button" class="fmt-pill${n === farmFilter ? " active" : ""}"${n === "待處理" ? "" : ` data-s="${n}"`} onclick="farmFilter='${n}';renderFarmOrders()">${n} ${l.length}</button>`).join("");
+  // 三個畫面:訂單、對帳區、採果預約。下載和狀態篩選只有訂單用得到
+  const pick = farmFilter === "採果預約", isOrders = !recon && !pick;
+  document.getElementById("farmViews").innerHTML = [["訂單", "待處理", open.length, isOrders], ["對帳區", "對帳區", farmOrders.filter(o => o.status === "待對帳").length, recon], ["採果預約", "採果預約", farmComing().length, pick]]
+    .map(([name, f, n, on]) => `<button type="button" aria-pressed="${on}" onclick="farmFilter='${f}';renderFarmOrders()">${name}<b>${n}</b></button>`).join("");
+  document.getElementById("farmFilter").hidden = document.getElementById("farmTools").hidden = !isOrders;
+  showFarmSender(isOrders);
+  if (pick) return renderFarmBookings();
   if (recon) {
     renderFarmRecon();
     if (findingPay) { const q = document.getElementById("farmReconQ"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -178,7 +211,7 @@ function renderFarmOrders() {
 // ---------- 即時通知 ----------
 // 上班時間(gcCanRemind:週一到週五 9~18 點)才跳通知;下班時進來的先留著,等上班再一次通知。
 const FARM_NEWS_KEY = "farmNewsLast";   // 這台瀏覽器通知到第幾則
-const FARM_NEWS_TITLE = { "新訂單": "🛒 農場新訂單", "客人取消": "✕ 客人取消訂單", "取消要退款": "✕ 客人取消訂單,要退款", "已回報匯款": "💰 客人已回報匯款" };
+const FARM_NEWS_TITLE = { "新採果預約": "🧺 新的採果預約", "取消採果預約": "✕ 客人取消採果預約", "新訂單": "🛒 農場新訂單", "客人取消": "✕ 客人取消訂單", "取消要退款": "✕ 客人取消訂單,要退款", "已回報匯款": "💰 客人已回報匯款" };
 let farmNewsAt = null, farmNewsWait = [], farmNewsBusy = false;
 
 async function farmNews() {
@@ -212,6 +245,7 @@ async function farmNews() {
 async function reloadFarmList() {
   const data = await farmCall({ action: "list", all: document.getElementById("tab-farm").classList.contains("active") });
   farmOrders = data.orders;
+  farmBookings = data.bookings;
   farmSender = data.sender;
   showFarmSender();
   renderFarmOrders();
@@ -222,9 +256,9 @@ function showFarmNews(list) {
   // 一次太多(例如隔了一個週末)就合成一則
   const cards = list.length > 3
     ? [{ id: list[list.length - 1].id, title: `農場有 ${list.length} 則新動態`, body: Object.keys(FARM_NEWS_TITLE).map(t => [t, list.filter(e => e.type === t).length]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`).join("、") }]
-    : list.map(e => ({ id: e.id, title: FARM_NEWS_TITLE[e.type] || e.type, bad: e.type.includes("取消"), body: [e.no, e.text, e.total && `${farmMoney(e.total)}(${e.how})`].filter(Boolean).join("\n") }));
+    : list.map(e => ({ id: e.id, title: FARM_NEWS_TITLE[e.type] || e.type, bad: e.type.includes("取消"), pick: e.type.includes("採果"), body: [e.no, e.text, e.total && `${farmMoney(e.total)}(${e.how})`].filter(Boolean).join("\n") }));
   farmSaveCards([...cards.reverse(), ...farmCards().filter(c => !cards.some(n => n.id === c.id))].slice(0, 20));
-  for (const c of cards) gcNotify(c.title, c.body, "farm-" + c.id, false, farmGoOrders);
+  for (const c of cards) gcNotify(c.title, c.body, "farm-" + c.id, false, () => farmGo(c.pick ? "採果預約" : "待處理"));
 }
 // 還沒按 ✕ 的通知存在瀏覽器,重新整理、關掉再開都還在(使用者 2026-12-17);開兩個分頁時按掉一邊,另一邊也會收起來
 const FARM_CARDS_KEY = "farmNewsCards";
@@ -241,7 +275,8 @@ function farmPlaceBaby() {
   try { p = JSON.parse(localStorage.getItem(FARM_POS_KEY)); } catch (e) {}
   if (p && box && !box.hidden) gcApplyPos(box, p.left, p.bottom - box.offsetHeight);
 }
-function farmGoOrders() { farmFilter = "待處理"; switchTab("farm"); }
+function farmGoOrders() { farmGo("待處理"); }
+function farmGo(filter) { farmFilter = filter; switchTab("farm"); }
 function renderFarmNews(cards = farmCards()) {
   let box = document.getElementById("farmNews");
   if (!box) {
@@ -262,7 +297,7 @@ function renderFarmNews(cards = farmCards()) {
     <button type="button" class="go"><b>${escapeHtml(c.title)}</b><span>${escapeHtml(c.body)}</span></button>
     <button type="button" class="x" aria-label="關掉" data-id="${Number(c.id)}">✕</button></div>`).join("");
   farmPlaceBaby();
-  box.querySelectorAll(".go").forEach(b => { b.onclick = farmGoOrders; });
+  box.querySelectorAll(".go").forEach((b, i) => { b.onclick = () => farmGo(cards[i].pick ? "採果預約" : "待處理"); });
   box.querySelectorAll(".x").forEach(b => { b.onclick = () => farmSaveCards(farmCards().filter(c => c.id !== Number(b.dataset.id))); });
 }
 
@@ -359,9 +394,9 @@ function downloadFarmCsv() {
 
 // 待出貨的黑貓宅配單 → 黑貓「多筆匯入」用的 xlsx(跟其他平台同一支 writeBcatFiles)。
 // 先重新抓一次訂單,免得把客人剛取消的也印出來。
-function showFarmSender() {
+function showFarmSender(show = !document.getElementById("farmTools").hidden) {
   const f = document.getElementById("farmSender");
-  f.hidden = !farmSender;
+  f.hidden = !farmSender || !show;
   f.querySelector("summary").textContent = farmSender ? `託運單寄件人(按這裡可以改)：${farmSender.name}　${farmSender.phone}　${farmSender.addr}` : "";
   if (f.contains(document.activeElement)) return;   // 正在填就不要蓋掉
   for (const k of ["name", "phone", "addr"]) f.querySelector(`[name=${k}]`).value = farmSender ? farmSender[k] : "";

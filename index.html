@@ -1747,16 +1747,24 @@
     <!-- HIHI 農場購買頁的訂單(farm-orders.js) -->
     <div id="tab-farm" class="tab-panel">
       <section class="card">
-        <div class="card-label">HIHI 農場訂單（藍莓・小番茄）</div>
-        <div class="actions" style="margin: 0;">
-          <button class="btn btn-primary" onclick="loadFarmOrders(false,true)">↻ 重新整理</button>
-          <button class="btn btn-secondary" onclick="downloadFarmCsv()">下載 Excel 表(CSV)</button>
-          <button class="btn btn-primary" onclick="downloadFarmBcat()">下載黑貓託運單</button>
-          <a class="btn btn-secondary farm-link" href="https://hihifarmhoulong.com/" target="_blank" rel="noopener">農場官網 ↗</a>
-          <a class="btn btn-secondary farm-link" href="https://hihifarmhoulong.com/shop.html" target="_blank" rel="noopener">購買頁 ↗</a>
-          <a class="btn btn-secondary farm-link" href="https://shopstore-manage.shopstore.tw/login" target="_blank" rel="noopener">Shopstore 後台 ↗</a>
+        <div class="farm-head">
+          <div class="card-label">HIHI 農場（藍莓・小番茄）</div>
+          <nav class="farm-links" aria-label="農場網站">
+            <a href="https://hihifarmhoulong.com/" target="_blank" rel="noopener">農場官網 ↗</a>
+            <a href="https://hihifarmhoulong.com/shop.html" target="_blank" rel="noopener">購買頁 ↗</a>
+            <a href="https://hihifarmhoulong.com/booking" target="_blank" rel="noopener">預約頁 ↗</a>
+            <a href="https://shopstore-manage.shopstore.tw/login" target="_blank" rel="noopener">Shopstore 後台 ↗</a>
+          </nav>
+        </div>
+        <div class="farm-bar">
+          <div id="farmViews" class="farm-views"></div>
+          <button class="btn btn-secondary" onclick="loadFarmOrders(false,true)">↻ 重新整理</button>
         </div>
         <div id="farmStatus" class="status" style="margin-top: 12px;">按「重新整理」看訂單，第一次要輸入密碼</div>
+        <div id="farmTools" class="farm-tools">
+          <button class="btn btn-primary" onclick="downloadFarmBcat()">下載黑貓託運單</button>
+          <button class="btn btn-secondary" onclick="downloadFarmCsv()">下載 Excel 表(CSV)</button>
+        </div>
         <details id="farmSender" class="farm-sender" hidden>
           <summary></summary>
           <form onsubmit="saveFarmSender(event)">

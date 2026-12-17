@@ -66,7 +66,6 @@
 @media (max-width: 1480px) { .farm-news { top: auto; bottom: 16px; left: 12px; transform: none; } .farm-baby-btn { margin-left: 10px; } .farm-baby { width: 96px; } .farm-news-card:last-child::after { left: 58px; } }
 @media (prefers-reduced-motion: reduce) { .farm-baby, .farm-news-card { animation: none; } }
 /* 對帳區 */
-#tab-farm .farm-recon-pill { border: 2px solid var(--accent); font-weight: 700; }
 .farm-recon-q { width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-input); color: var(--text); font: inherit; font-size: 16px; }
 .farm-recon { padding: 14px 16px; border: 1px solid var(--border); border-left: 5px solid var(--fc); border-radius: 12px; background: var(--bg-card-2); color: var(--text); }
 .farm-recon h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0; font-size: 15px; font-weight: 400; }
@@ -89,5 +88,24 @@
   .farm-recon .do { grid-column: 1 / -1; text-align: left; }
   .farm-recon .do:empty { display: none; }
 }
+.farm-recon td.note { white-space: normal; overflow-wrap: anywhere; }
+.farm-recon summary { cursor: pointer; }
 .farm-total small { margin-right: 10px; font-size: 13px; font-weight: 400; color: var(--text-dim); }
-.farm-link { text-decoration: none; }
+.farm-head, .farm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.farm-head .card-label { margin: 0; }
+.farm-links { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+.farm-links a { padding: 4px 0; color: var(--text-dim); text-decoration: none; }
+.farm-links a:hover { color: var(--accent); text-decoration: underline; }
+.farm-bar { margin-top: 14px; }
+.farm-bar .btn, .farm-tools .btn { flex: none; width: auto; padding: 10px 18px; font-size: 15px; }
+.farm-views { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--bg-input); border: 1px solid var(--border); }
+.farm-views:empty { display: none; }
+.farm-views button { padding: 9px 18px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.farm-views button b { margin-left: 7px; font-weight: 400; opacity: .75; }
+.farm-views button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.farm-views button[aria-pressed="true"] b { opacity: 1; }
+.farm-tools { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.farm-tools[hidden], .farm-filter[hidden] { display: none; }
+#tab-farm #farmViews ~ .btn { margin-left: auto; }
+#tab-farm .farm-list { margin-top: 14px; }
+@media (max-width: 600px) { .farm-views { width: 100%; } .farm-views button { flex: 1; padding: 9px 4px; font-size: 15px; } }
