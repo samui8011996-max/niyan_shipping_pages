@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS farm_orders (
   "信箱" TEXT NOT NULL,
   "地址" TEXT,                 -- 現場取貨留空
   "備註" TEXT,
-  "付款方式" TEXT NOT NULL,    -- transfer / cod / pickup
+  "付款方式" TEXT NOT NULL,    -- transfer / cod(黑貓宅配) pickup / pickup_transfer(現場取貨)
   "品項" TEXT NOT NULL,
   "總額" INTEGER NOT NULL,     -- 標價都已含運費,沒有另外的運費欄
   "後五碼" TEXT,

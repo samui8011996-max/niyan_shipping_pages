@@ -61,12 +61,13 @@ function renderFarmOrders() {
 
   const rows = (groups.find(g => g[0] === farmFilter) || groups[0])[1];
   document.getElementById("farmList").innerHTML = rows.map(o => {
-    const next = FARM_NEXT[o.status];
+    let next = FARM_NEXT[o.status];
+    if (next && next[0] === "待出貨" && o.ship === "pickup") next = ["待取貨", next[1]];   // 現場取貨的收到款後是等客人來拿
     return `
     <div class="farm-order" data-s="${escapeHtml(o.status)}">
       <div class="farm-top">
         <span class="farm-state">${escapeHtml(o.status)}</span><b>${escapeHtml(o.no)}</b>
-        <span>${escapeHtml(o.time.slice(5, 16).replace("-", "/"))}</span><span>${escapeHtml(o.payName)}</span>
+        <span>${escapeHtml(o.time.slice(5, 16).replace("-", "/"))}</span><span class="farm-ship">${escapeHtml(o.shipName)}</span><span>${escapeHtml(o.payName)}</span>
         <span class="farm-total">${farmMoney(o.total)}</span>
       </div>
       <div class="farm-items">${escapeHtml(farmItems(o))}</div>
@@ -108,7 +109,7 @@ async function deleteFarmOrder(id) {
 
 function copyFarmOrder(id) {
   const o = farmOrders.find(x => x.id === id);
-  const t = [o.no, o.name, o.phone, o.addr, farmItems(o), o.pay === "cod" ? `代收 ${farmMoney(o.total)}` : "", o.note && "備註：" + o.note].filter(Boolean).join("\n");
+  const t = [o.no, o.name, o.phone, o.addr || o.shipName, farmItems(o), o.pay === "cod" ? `代收 ${farmMoney(o.total)}` : "", o.note && "備註：" + o.note].filter(Boolean).join("\n");
   navigator.clipboard.writeText(t).then(
     () => setStatus("farmStatus", "success", `✓ 已複製 ${o.no}`),
     () => setStatus("farmStatus", "error", "✗ 複製失敗,瀏覽器不讓寫剪貼簿"));
@@ -117,8 +118,8 @@ function copyFarmOrder(id) {
 function downloadFarmCsv() {
   // 開頭是 = + - @ 的字 Excel 會當公式跑,客人填的欄位前面補 ' 擋掉
   const esc = v => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = [["訂單編號", "時間", "狀態", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "備註"]]
-    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.note]));
+  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "備註"]]
+    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.note]));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `HIHI農場訂單_${todayStr()}.csv`;

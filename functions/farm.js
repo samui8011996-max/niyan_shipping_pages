@@ -32,11 +32,12 @@ const PRODUCTS = {
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
 const MAX_QTY = 50;
 
-// 付款方式 → 取貨方式、訂單一開始的狀態
+// 取貨 + 付款的組合。home = 黑貓宅配(false 是現場取貨)，atm = 要匯款對帳，first = 一開始的狀態
 const PAYS = {
-  transfer: { name: '銀行轉帳', home: true, first: '待付款' },
+  transfer: { name: 'ATM 轉帳', home: true, atm: true, first: '待付款' },
   cod: { name: '貨到付款', home: true, first: '待出貨' },
-  pickup: { name: '現場取貨付款', home: false, first: '待取貨' },
+  pickup: { name: '現場付款', home: false, first: '待取貨' },
+  pickup_transfer: { name: 'ATM 轉帳', home: false, atm: true, first: '待付款' },
 };
 const STATUSES = ['待付款', '待對帳', '待出貨', '待取貨', '待退款', '已出貨', '已取貨', '已取消'];
 const CAN_CANCEL = ['待付款', '待對帳', '待出貨', '待取貨'];
@@ -119,10 +120,11 @@ function orderNo() {
 }
 
 const publicOrder = r => ({
-  no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']]?.name || '', status: r['狀態'],
+  no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']].name, atm: !!PAYS[r['付款方式']].atm,
+  ship: PAYS[r['付款方式']].home ? 'home' : 'pickup', shipName: PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨', status: r['狀態'],
   items: JSON.parse(r['品項']), total: r['總額'],
   last5: r['後五碼'] || '', time: r['建立時間'],
-  bank: r['付款方式'] === 'transfer' && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
+  bank: PAYS[r['付款方式']].atm && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
   canCancel: CAN_CANCEL.includes(r['狀態']),
 });
 
@@ -192,7 +194,7 @@ async function paid(DB, b) {
   if (!/^\d{5}$/.test(last5)) return fail('請填寫 5 位數字');
   const r = await findOwn(DB, b);
   if (!r) return fail(NOT_FOUND);
-  if (r['付款方式'] !== 'transfer') return fail('這張訂單不需要匯款');
+  if (!PAYS[r['付款方式']].atm) return fail('這張訂單不需要匯款');
   const row = await DB.prepare(
     'UPDATE farm_orders SET "後五碼" = ?2, "狀態" = \'待對帳\', "更新時間" = ?3 ' +
     'WHERE id = ?1 AND "狀態" IN (\'待付款\',\'待對帳\') RETURNING *').bind(r.id, last5, tw()).first();
@@ -204,7 +206,7 @@ async function cancel(DB, b, mail) {
   const r = await findOwn(DB, b);
   if (!r) return fail(NOT_FOUND);
   const row = await DB.prepare(
-    `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" = 'transfer' AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
+    `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" IN ('transfer','pickup_transfer') AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
     `WHERE id = ?1 AND "狀態" IN (${CAN_CANCEL.map(s => `'${s}'`).join(',')}) RETURNING *`).bind(r.id, tw()).first();
   if (!row) return fail(r['狀態'] === '已出貨' ? '商品已經寄出，不能取消了' : '這張訂單不能再取消');
   return json({ ok: true, mailed: mail(row, row['狀態'] === '待退款' ? 'refunding' : 'cancelled'), order: publicOrder(row) });
@@ -248,8 +250,9 @@ const MAILS = {
     transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就會安排出貨。',
     cod: '謝謝你的訂購！我們會儘快安排出貨，收到貨時再付款。',
     pickup: '謝謝你的訂購！取貨時現場付款就可以。',
+    pickup_transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就可以到農場取貨。',
   }[r['付款方式']])],
-  shipped: ['商品已寄出', () => '你訂購的商品已經寄出，請留意配送電話。收到後請儘快冷藏，若有損壞或短少，請拍照儘快聯絡我們。'],
+  shipped: ['商品已寄出', () => '你訂購的商品已經由黑貓宅配寄出，請留意配送電話。收到後請儘快冷藏，若有損壞或短少，請拍照儘快聯絡我們。'],
   cancelled: ['訂單已取消', () => '這張訂單已經取消。'],
   refunding: ['訂單已取消，將為你退款', () => '這張訂單已經取消，我們會與你聯絡退款。'],
   refunded: ['退款完成', () => '這張訂單的款項已經退回，請確認帳戶。'],
@@ -259,7 +262,7 @@ async function sendMail(env, r, event) {
   const [title, say] = MAILS[event], money = n => '$' + n.toLocaleString('en-US');
   const link = `${SHOP_PAGE}?no=${r['訂單編號']}#order`;
   const items = JSON.parse(r['品項']);
-  const bank = event === 'created' && r['付款方式'] === 'transfer'
+  const bank = event === 'created' && PAYS[r['付款方式']].atm
     ? [['銀行', `${BANK.bank}（${BANK.code}）`], ['帳號', BANK.account], ['戶名', BANK.holder], ['金額', money(r['總額'])]] : [];
   const row = (a, b, st = '') => `<tr><td style="padding:5px 16px 5px 0;${st}">${a}</td><td style="padding:5px 0;text-align:right;${st}">${b}</td></tr>`;
   const html = `<div style="max-width:520px;margin:0 auto;padding:28px 24px;background:#f3f0e8;color:#4d4a55;font:16px/1.8 'Noto Sans TC','Microsoft JhengHei',sans-serif">
@@ -268,7 +271,7 @@ async function sendMail(env, r, event) {
 <p style="margin:0 0 12px">訂單編號 <b style="color:#40385f;font-size:19px">${r['訂單編號']}</b></p>
 <p style="margin:0 0 16px">${say(r)}</p>
 ${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;background:#fff;border-radius:12px">${bank.map(x => row(x[0], `<b>${x[1]}</b>`)).join('')}</table>` : ''}
-<table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${row(`總金額（${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
+<table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${row(`總金額（${PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨'}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
 <p style="margin:22px 0"><a href="${link}" style="display:inline-block;padding:11px 26px;background:#605980;color:#fff;border-radius:99px;text-decoration:none">查看訂單</a></p>
 <p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是你訂購的嗎？請忽略這封信。</p></div>`;
   const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');

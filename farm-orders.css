@@ -19,6 +19,7 @@
 .farm-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--text-dim); }
 .farm-top b { font-size: 16px; color: var(--text); }
 .farm-state { padding: 4px 14px; border-radius: 99px; background: var(--fc); color: var(--fi, #fff); font-size: 14px; font-weight: 700; }
+.farm-ship { font-weight: 700; color: var(--text); }
 .farm-total { margin-left: auto; font-size: 18px; font-weight: 700; color: var(--text); }
 .farm-items { margin: 10px 0; font-size: 17px; font-weight: 700; line-height: 1.6; color: var(--text); }
 .farm-who { font-size: 14px; line-height: 1.8; color: var(--text); overflow-wrap: anywhere; }
