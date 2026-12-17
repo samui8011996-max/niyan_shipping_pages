@@ -7,7 +7,7 @@
  *   lookup  電話或信箱 → 那支電話的所有訂單(最近 50 張)；有給訂單編號就只回那一張。都不回姓名地址
  *   paid    訂單編號 + 電話或信箱 → 回報匯款帳號後五碼
  *   cancel  同上 → 取消訂單；只要出貨幫手還沒按出貨／取貨都可以。轉帳單已付款的會變「待退款」
- * 自己人用(要密碼，跟遊戲名單同一把 LEADS_KEY)：
+ * 自己人用(要密碼 FARM_KEY；沒設就沿用遊戲名單的 LEADS_KEY)：
  *   list / status / track(填黑貓託運單號) / sync(去黑貓查配送進度) / sender(存託運單的寄件人) / news(客人剛做了什麼，給通知用) / delete
  *
  * 配送進度：讀黑貓公開的包裹查詢頁(不是正式 API，黑貓改版就會讀不到，讀不到時訂單照常)。
@@ -15,7 +15,7 @@
  *   出貨幫手按「重新整理」1 分鐘、客人自己查 5 分鐘。
  *   待出貨、已出貨的單有填單號就會查：黑貓收到貨 → 已出貨，「順利送達」→ 已送達。填單號的當下也會馬上查一次。
  *
- * 訂單有客人姓名電話地址，沒設 LEADS_KEY 時 list 一律拒絕，不會變成公開。
+ * 訂單有客人姓名電話地址，兩把密碼都沒設時 list 一律拒絕，不會變成公開。
  * 寄信：下單、出貨、取消、退款會寄信給客人。透過農場 Gmail 的 Apps Script 寄，
  *   Pages 環境變數 FARM_MAIL_URL(網址)、FARM_MAIL_KEY(暗號)；沒設定就不寄，訂單照收。
  *
@@ -103,8 +103,8 @@ export async function onRequestPost({ request, env, waitUntil }) {
       case 'paid': return await paid(env.DB, body);
       case 'cancel': return await cancel(env.DB, body, mail);
       case 'list': case 'status': case 'track': case 'sync': case 'sender': case 'news': case 'delete': {
-        const want = String(env.LEADS_KEY || '');
-        if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 LEADS_KEY)');
+        const want = String(env.FARM_KEY || env.LEADS_KEY || '');
+        if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 FARM_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
         if (body.action === 'list') return await list(env.DB, body);
         if (body.action === 'status') return await setStatus(env.DB, body, mail);

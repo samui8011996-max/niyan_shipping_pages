@@ -1,7 +1,7 @@
 // ===================================================================
 // HIHI 農場訂單(2026-12-16)
 // 農場購買頁 hihifarmhoulong.com/shop.html 的訂單,存在 D1 farm_orders,由 functions/farm.js 收單。
-// 有客人姓名電話地址,所以跟遊戲名單用同一把密碼(LEADS_KEY),這台瀏覽器輸入過一次就記住。
+// 有客人姓名電話地址,所以要密碼(Cloudflare 的 FARM_KEY,沒設就沿用 LEADS_KEY),這台瀏覽器輸入過一次就記住,跟遊戲名單分開記。
 // 打開出貨幫手、切到這個分頁、按「重新整理」時讀整份名單;平常每 20 秒只問一句「有沒有新動作」(farmNews),
 // 有新訂單／取消／回報匯款才重讀名單並跳通知,所以很省 D1 額度。
 // ===================================================================
@@ -16,14 +16,18 @@ let farmOrders = [];
 let farmSender = null;   // 託運單寄件人 { name, phone, addr },預設值在 functions/farm.js,在這裡改過的存 D1
 let farmFilter = "待處理";
 
+const FARM_KEY_STORE = "niyan-farm-key";
+function farmGetKey() { try { return localStorage.getItem(FARM_KEY_STORE) || ""; } catch (e) { return ""; } }
+function farmSetKey(k) { try { k ? localStorage.setItem(FARM_KEY_STORE, k) : localStorage.removeItem(FARM_KEY_STORE); } catch (e) {} }
+
 async function farmCall(body) {
   const res = await fetch("/farm", {
     method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ key: leadsGetKey(), ...body }),
+    body: JSON.stringify({ key: farmGetKey(), ...body }),
   });
   const data = await res.json();
   if (!data.ok) {
-    if (data.badKey) leadsSetKey("");
+    if (data.badKey) farmSetKey("");
     throw Object.assign(new Error(data.error || "未知錯誤"), { status: data.status });
   }
   return data;
@@ -31,16 +35,16 @@ async function farmCall(body) {
 
 // force = 按「重新整理」,黑貓進度馬上重查
 async function loadFarmOrders(quiet, force) {
-  let key = leadsGetKey();
+  let key = farmGetKey();
   if (!key) {
     if (quiet) return;
-    key = (prompt("農場訂單密碼(跟遊戲名單同一組):") || "").trim();
+    key = (prompt("農場訂單密碼:") || "").trim();
     if (!key) return;
   }
   if (!quiet) setStatus("farmStatus", "loading", "讀取中…");
   try {
     const data = await farmCall({ action: "list", key, all: !quiet });
-    leadsSetKey(key);
+    farmSetKey(key);
     farmOrders = data.orders;
     farmSender = data.sender;
     showFarmSender();
@@ -178,7 +182,7 @@ const FARM_NEWS_TITLE = { "新訂單": "🛒 農場新訂單", "客人取消": "
 let farmNewsAt = null, farmNewsWait = [], farmNewsBusy = false;
 
 async function farmNews() {
-  if (farmNewsBusy || !leadsGetKey() || (!gcCanRemind() && document.hidden)) return;
+  if (farmNewsBusy || !farmGetKey() || (!gcCanRemind() && document.hidden)) return;
   farmNewsBusy = true;
   try {
     if (farmNewsAt === null) {
@@ -378,7 +382,7 @@ const FARM_KINDS = [["HH-BB", "藍莓"], ["HH-BL", "藍莓"], ["HH-TM", "小番�
 const farmKinds = o => [...new Set(o.items.map(i => (FARM_KINDS.find(k => i.sku.startsWith(k[0])) || ["", i.short])[1]))].join("、");
 async function downloadFarmBcat() {
   await loadFarmOrders();
-  if (document.getElementById("farmStatus").classList.contains("error") || !leadsGetKey()) return;
+  if (document.getElementById("farmStatus").classList.contains("error") || !farmGetKey()) return;
   const wait = farmOrders.filter(o => o.status === "待出貨" && o.ship === "home").reverse();   // 先下單的排前面
   const far = wait.filter(o => extractOffshoreCounty(o.addr));
   const rows = wait.filter(o => !far.includes(o)).map(o => ({
@@ -400,5 +404,5 @@ async function downloadFarmBcat() {
 }
 
 function maybeLoadFarmOnTabSwitch(panel) {
-  if (panel === "farm" && leadsGetKey()) loadFarmOrders();
+  if (panel === "farm" && farmGetKey()) loadFarmOrders();
 }
