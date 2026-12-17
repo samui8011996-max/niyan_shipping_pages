@@ -51,3 +51,26 @@
 .farm-news-card b { display: block; font-size: 17px; }
 .farm-news-card span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
 .farm-news-card .x { min-width: 44px; min-height: 44px; border: 0; background: none; color: #666; font-size: 17px; cursor: pointer; }
+/* 對帳區 */
+#tab-farm .farm-recon-pill { border: 2px solid var(--accent); font-weight: 700; }
+.farm-recon-q { width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-input); color: var(--text); font: inherit; font-size: 16px; }
+.farm-recon { padding: 14px 16px; border: 1px solid var(--border); border-left: 5px solid var(--fc); border-radius: 12px; background: var(--bg-card-2); color: var(--text); }
+.farm-recon h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0; font-size: 15px; font-weight: 400; }
+.farm-recon small { font-size: 13px; color: var(--text-dim); }
+.farm-recon table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 15px; }
+.farm-recon th { padding: 6px 8px; font-size: 13px; font-weight: 400; text-align: left; color: var(--text-dim); }
+.farm-recon td { padding: 9px 8px; border-top: 1px solid var(--border); white-space: nowrap; }
+.farm-recon td[data-l="姓名"] { white-space: normal; overflow-wrap: anywhere; }
+.farm-recon .l5 { font-size: 20px; font-weight: 700; letter-spacing: .08em; }
+.farm-recon .amt { font-size: 18px; font-weight: 700; }
+.farm-recon .do { text-align: right; }
+.farm-recon .btn { width: auto; padding: 8px 14px; font-size: 13px; }
+@media (max-width: 760px) {
+  .farm-recon thead, .farm-recon td.none { display: none; }
+  .farm-recon table, .farm-recon tbody { display: block; }
+  .farm-recon tr:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .farm-recon td { padding: 0; border: 0; }
+  .farm-recon td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--text-dim); }
+  .farm-recon .do { grid-column: 1 / -1; text-align: left; }
+  .farm-recon .do:empty { display: none; }
+}

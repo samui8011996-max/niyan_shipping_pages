@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS farm_orders (
   "品項" TEXT NOT NULL,
   "總額" INTEGER NOT NULL,     -- 標價都已含運費,沒有另外的運費欄
   "後五碼" TEXT,
+  "回報時間" TEXT,              -- 客人填後五碼的時間
+  "對帳時間" TEXT,              -- 按「對帳完成／已收到款」的時間
   "託運單號" TEXT,              -- 黑貓,出貨幫手填,客人查訂單看得到
   "物流狀態" TEXT,              -- 黑貓查詢頁最新貨態,farm.js 自動寫;「順利送達」會把狀態改成已送達
   "物流時間" TEXT,              -- 那筆貨態的時間

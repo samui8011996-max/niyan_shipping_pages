@@ -73,7 +73,48 @@ const farmOpen = () => farmOrders.filter(o => !FARM_DONE.includes(o.status));
 const farmItems = o => o.items.map(i => `${i.short} x${i.qty}`).join("、");
 const farmMoney = n => "$" + Number(n).toLocaleString("en-US");
 
+// 現場取貨的收到款後是等客人來拿
+const farmNext = o => {
+  const n = FARM_NEXT[o.status];
+  return n && n[0] === "待出貨" && o.ship === "pickup" ? ["待取貨", n[1]] : n;
+};
+
+// ---------- 對帳區:只看 ATM 轉帳的單,拿銀行明細來對 ----------
+let farmReconQ = "";
+function renderFarmRecon() {
+  const atm = farmOrders.filter(o => o.atm), by = (...s) => atm.filter(o => s.includes(o.status));
+  const t = s => s ? escapeHtml(s.slice(5, 16).replace("-", "/")) : "—";
+  const groups = [
+    ["待對帳", "客人已回報後五碼,查到款項就按「對帳完成」", by("待對帳").sort((a, b) => a.reportAt.localeCompare(b.reportAt))],
+    ["待付款", "還沒回報後五碼,可以用金額找", by("待付款")],
+    ["待退款", "客人取消了,退款前先確認有沒有收到錢", by("待退款")],
+    ["已對帳", "", by("待出貨", "待取貨", "已出貨", "已送達", "已取貨").sort((a, b) => b.checkAt.localeCompare(a.checkAt))],
+  ];
+  const btn = o => {
+    const n = farmNext(o);
+    if (["待對帳", "待付款", "待退款"].includes(o.status)) return `<button class="btn btn-primary" onclick="setFarmStatus(${o.id},'${n[0]}')">${n[1]}</button>`;
+    return ["待出貨", "待取貨"].includes(o.status) ? `<button class="btn btn-secondary" onclick="setFarmStatus(${o.id},'${o.last5 ? "待對帳" : "待付款"}')">改回未對帳</button>` : "";
+  };
+  document.getElementById("farmList").innerHTML = `
+    <input id="farmReconQ" class="farm-recon-q" type="search" autocomplete="off" aria-label="找款項" placeholder="輸入後五碼、金額、姓名或訂單編號" value="${escapeHtml(farmReconQ)}" oninput="filterFarmRecon(this.value)">
+    ${groups.map(([name, tip, l]) => `<section class="farm-recon" data-s="${name === "已對帳" ? "已完成" : name}">
+      <h3><span class="farm-state">${name}</span><span>${l.length} 筆　共 <b>${farmMoney(l.reduce((s, o) => s + o.total, 0))}</b></span>${tip ? `<small>${tip}</small>` : ""}</h3>
+      ${l.length ? `<table><thead><tr><th>回報時間</th><th>後五碼</th><th>匯款金額</th><th>姓名</th><th>訂單</th><th>下單時間</th><th>${name === "已對帳" ? "對帳時間" : ""}</th><th></th></tr></thead><tbody>
+      ${l.map(o => `<tr data-q="${escapeHtml([o.last5, o.total, o.name, o.no].join(" ").toLowerCase())}">
+        <td data-l="回報時間">${t(o.reportAt)}</td><td data-l="後五碼" class="l5">${escapeHtml(o.last5) || "—"}</td><td data-l="匯款金額" class="amt">${farmMoney(o.total)}</td>
+        <td data-l="姓名">${escapeHtml(o.name)}</td><td data-l="訂單">${escapeHtml(o.no)}</td><td data-l="下單時間">${t(o.time)}</td>
+        ${name === "已對帳" ? `<td data-l="對帳時間">${t(o.checkAt)}</td>` : `<td class="none"></td>`}<td class="do">${btn(o)}</td></tr>`).join("")}</tbody></table>` : ""}
+    </section>`).join("")}`;
+  filterFarmRecon(farmReconQ);
+}
+function filterFarmRecon(q) {
+  farmReconQ = q;
+  const k = q.trim().toLowerCase().replace(/[$,]/g, "");
+  document.querySelectorAll(".farm-recon tbody tr").forEach(r => { r.hidden = !!k && !r.dataset.q.includes(k); });
+}
+
 function renderFarmOrders() {
+  const findingPay = document.activeElement?.id === "farmReconQ";
   // 名單會自己更新,單號打到一半的字要留著
   const typing = document.activeElement?.closest?.(".farm-track") ? document.activeElement.id : "";
   const drafts = [...document.querySelectorAll(".farm-track input")].filter(i => i.value !== i.defaultValue).map(i => [i.id, i.value]);
@@ -84,13 +125,19 @@ function renderFarmOrders() {
 
   const groups = [["待處理", open], ...["待付款", "待對帳", "待出貨", "待取貨", "待退款"].map(s => [s, farmOrders.filter(o => o.status === s)]),
     ["已完成", farmOrders.filter(o => FARM_DONE.includes(o.status) && o.status !== "已取消")], ["已取消", farmOrders.filter(o => o.status === "已取消")]];
+  const recon = farmFilter === "對帳區";
   document.getElementById("farmFilter").innerHTML = groups.map(([n, l]) =>
-    `<button type="button" class="fmt-pill${n === farmFilter ? " active" : ""}"${n === "待處理" ? "" : ` data-s="${n}"`} onclick="farmFilter='${n}';renderFarmOrders()">${n} ${l.length}</button>`).join("");
+    `<button type="button" class="fmt-pill${n === farmFilter ? " active" : ""}"${n === "待處理" ? "" : ` data-s="${n}"`} onclick="farmFilter='${n}';renderFarmOrders()">${n} ${l.length}</button>`).join("")
+    + `<button type="button" class="fmt-pill farm-recon-pill${recon ? " active" : ""}" onclick="farmFilter='對帳區';renderFarmOrders()">對帳區</button>`;
+  if (recon) {
+    renderFarmRecon();
+    if (findingPay) { const q = document.getElementById("farmReconQ"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    return;
+  }
 
   const rows = (groups.find(g => g[0] === farmFilter) || groups[0])[1];
   document.getElementById("farmList").innerHTML = rows.map(o => {
-    let next = FARM_NEXT[o.status];
-    if (next && next[0] === "待出貨" && o.ship === "pickup") next = ["待取貨", next[1]];   // 現場取貨的收到款後是等客人來拿
+    const next = farmNext(o);
     return `
     <div class="farm-order" data-s="${escapeHtml(o.status)}">
       <div class="farm-top">
@@ -210,6 +257,7 @@ async function setFarmStatus(id, status) {
     const r = await farmCall({ action: "status", id, status, from: o.status });
     setStatus("farmStatus", "success", `✓ ${o.no} 改成「${status}」${r.mailed ? "，已寄信通知客人" : ""}`);
     o.status = status;
+    o.checkAt = r.checkAt;
   } catch (e) {
     if (e.status) o.status = e.status;   // 客人剛取消之類的,畫面跟著更新
     setStatus("farmStatus", "error", `✗ ${o.no}:${e.message}`);
@@ -256,8 +304,8 @@ function copyFarmOrder(id) {
 function downloadFarmCsv() {
   // 開頭是 = + - @ 的字 Excel 會當公式跑,客人填的欄位前面補 ' 擋掉
   const esc = v => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "託運單號", "配送進度", "備註"]]
-    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.track && "\t" + o.track, o.trace && `${o.trace} ${o.traceTime}`, o.note]));
+  const rows = [["訂單編號", "時間", "狀態", "取貨方式", "付款方式", "姓名", "電話", "信箱", "地址", "品項", "總額", "後五碼", "回報匯款時間", "對帳時間", "託運單號", "配送進度", "備註"]]
+    .concat(farmOrders.map(o => [o.no, o.time, o.status, o.shipName, o.payName, o.name, "\t" + o.phone, o.email, o.addr, farmItems(o), o.total, o.last5 && "\t" + o.last5, o.reportAt, o.checkAt, o.track && "\t" + o.track, o.trace && `${o.trace} ${o.traceTime}`, o.note]));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `HIHI農場訂單_${todayStr()}.csv`;

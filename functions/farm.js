@@ -36,7 +36,7 @@ const PRODUCTS = {
 };
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
 // 農場網站 shop.js 也有一份，改的時候兩邊一起改
-const PICKUP = '商品備好後會打電話通知你，再請到隱倉咖啡取貨：苗栗縣後龍鎮田心路51號（後龍農會內）。取貨時間：週六、日 10:00–17:00，週一、二 12:00–17:00（週三、四、五公休）。';
+const PICKUP = '商品備好後，我們會打電話通知您，再麻煩您到隱倉咖啡取貨：苗栗縣後龍鎮田心路51號（後龍農會內）。取貨時間：週六、日 10:00–17:00，週一、二 12:00–17:00（週三、四、五公休）。';
 // 黑貓託運單寄件人的預設值(使用者 2026-12-17 同意直接寫)；在出貨幫手改過的話以 farm_settings 那份為準
 const SENDER = { name: 'HIHI 農場', phone: '0918556212', addr: '苗栗縣後龍鎮大山里5鄰80號' };
 const MAX_QTY = 50;
@@ -110,7 +110,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
     }
   } catch (err) {
     console.error(err);
-    return fail('系統忙碌中，請稍後再試');
+    return fail('不好意思，系統忙碌中，請稍後再試');
   }
 }
 
@@ -125,7 +125,7 @@ async function ensureTable(DB) {
     '"後五碼" TEXT, "狀態" TEXT NOT NULL, "建立時間" TEXT NOT NULL, "更新時間" TEXT NOT NULL)'
   ).run();
   // 2026-12-17 加託運單號：既有的表補欄位，已經有了會報 duplicate column，略過
-  for (const col of ['託運單號', '物流狀態', '物流時間', '物流查詢時間']) {
+  for (const col of ['託運單號', '物流狀態', '物流時間', '物流查詢時間', '回報時間', '對帳時間']) {
     try { await DB.prepare(`ALTER TABLE farm_orders ADD COLUMN "${col}" TEXT`).run(); }
     catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
   }
@@ -177,9 +177,9 @@ async function news(DB, b) {
 }
 
 async function create(DB, b, mail) {
-  if (b.website) return fail('送出失敗，請重新整理再試');   // 隱藏欄位，只有機器人會填
+  if (b.website) return fail('不好意思，訂單沒有送出成功，請重新整理頁面再試一次');   // 隱藏欄位，只有機器人會填
   const token = text(b.token, 60);
-  if (token.length < 16) return fail('請重新整理頁面再試一次');
+  if (token.length < 16) return fail('麻煩您重新整理頁面，再試一次');
 
   // 同一張單連按兩次、或斷線重送 → 回原本那張，不會重複成立
   const same = await DB.prepare('SELECT * FROM farm_orders WHERE "送單碼" = ?1').bind(token).first();
@@ -188,28 +188,28 @@ async function create(DB, b, mail) {
   const pay = Object.hasOwn(PAYS, b.pay) ? PAYS[b.pay] : null;
   if (!pay) return fail('請選擇付款方式');
   const name = text(b.name, 30), phone = phoneOf(b.phone), email = mailOf(b.email), addr = pay.home ? text(b.addr, 120) : '';
-  if (!name) return fail('請填寫姓名');
-  if (!/^0\d{8,9}$/.test(phone)) return fail('電話號碼不正確，請再確認一次');
-  if (!isMail(email)) return fail('信箱格式不正確，請再確認一次');
-  if (pay.home && (addr.length < 8 || !/[縣市]/.test(addr))) return fail('請填寫完整地址（含縣市）');
+  if (!name) return fail('請填寫您的姓名');
+  if (!/^0\d{8,9}$/.test(phone)) return fail('電話號碼好像不太對，麻煩您再確認一次');
+  if (!isMail(email)) return fail('信箱格式好像不太對，麻煩您再確認一次');
+  if (pay.home && (addr.length < 8 || !/[縣市]/.test(addr))) return fail('麻煩您填寫完整地址（含縣市），我們才能順利寄達');
 
   const qty = {};
   for (const it of Array.isArray(b.items) ? b.items.slice(0, 30) : []) {
     const sku = String(it?.sku || ''), n = Number(it?.qty);
-    if (!Object.hasOwn(PRODUCTS, sku)) return fail('有商品已下架，請重新整理頁面', { stale: true });
+    if (!Object.hasOwn(PRODUCTS, sku)) return fail('不好意思，有商品已經下架了，麻煩您重新整理頁面', { stale: true });
     if (!Number.isInteger(n) || n < 1) return fail('商品數量不正確');
     qty[sku] = (qty[sku] || 0) + n;
-    if (qty[sku] > MAX_QTY) return fail(`每項商品一次最多 ${MAX_QTY} 組，大量訂購請直接與我們聯絡`);
+    if (qty[sku] > MAX_QTY) return fail(`每項商品一次最多 ${MAX_QTY} 組，需要大量訂購歡迎直接與我們聯絡`);
   }
   const skus = Object.keys(qty);
   if (!skus.length) return fail('購物車是空的');
   const items = skus.map(sku => ({ sku, name: PRODUCTS[sku].name, short: PRODUCTS[sku].short, price: PRODUCTS[sku].price, qty: qty[sku] }));
   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
-  if (Number(b.total) !== total) return fail('商品價格有更新，請重新整理頁面再送出', { stale: true });
+  if (Number(b.total) !== total) return fail('不好意思，商品價格有更新，麻煩您重新整理頁面再送出', { stale: true });
 
   const recent = await DB.prepare('SELECT COUNT(*) AS n FROM farm_orders WHERE ("電話" = ?1 OR "信箱" = ?3) AND "建立時間" > ?2')
     .bind(phone, tw(Date.now() - 10 * 60 * 1000), email).first();
-  if (recent.n >= 5) return fail('短時間內下單次數過多，請 10 分鐘後再試');
+  if (recent.n >= 5) return fail('不好意思，短時間內下單次數較多，請您 10 分鐘後再試');
 
   const t = tw();
   for (let i = 0; i < 3; i++) {
@@ -233,7 +233,7 @@ const findOwn = (DB, b) => {
   return DB.prepare(`SELECT * FROM farm_orders WHERE "訂單編號" = ?1 AND "${byMail ? '信箱' : '電話'}" = ?2`)
     .bind(text(b.no, 20).toUpperCase(), byMail ? mailOf(c) : phoneOf(c)).first();
 };
-const NOT_FOUND = '找不到訂單，請確認訂單編號和電話（或信箱）';
+const NOT_FOUND = '不好意思，找不到這張訂單，麻煩您確認訂單編號和電話（或信箱）';
 
 async function lookup(DB, b, waitUntil) {
   if (!text(b.no, 20)) return await lookupAll(DB, b, waitUntil);
@@ -249,10 +249,10 @@ async function lookup(DB, b, waitUntil) {
 // 只給電話或信箱 → 列出全部，新的在前
 async function lookupAll(DB, b, waitUntil) {
   const c = String(b.contact ?? ''), byMail = c.includes('@'), who = byMail ? mailOf(c) : phoneOf(c);
-  if (byMail ? !isMail(who) : !/^0\d{8,9}$/.test(who)) return fail('請填寫訂購時的電話或信箱');
+  if (byMail ? !isMail(who) : !/^0\d{8,9}$/.test(who)) return fail('麻煩您填寫訂購時的電話或信箱');
   const col = byMail ? '信箱' : '電話';
   const all = (await DB.prepare(`SELECT * FROM farm_orders WHERE "${col}" = ?1 ORDER BY id DESC LIMIT 50`).bind(who).all()).results || [];
-  if (!all.length) return fail('找不到訂單，請確認電話（或信箱）是訂購時填的那一個');
+  if (!all.length) return fail('不好意思，找不到訂單，麻煩您確認電話（或信箱）是訂購時填的那一個');
   const job = refreshTrace(DB, TRACE_GAP.customer, `"${col}" = ?3`, [who]);
   waitUntil(job);
   const fresh = await Promise.race([job, new Promise(ok => setTimeout(ok, 2500, []))]);
@@ -310,14 +310,14 @@ async function sync(DB, b) {
 
 async function paid(DB, b) {
   const last5 = String(b.last5 || '').trim();
-  if (!/^\d{5}$/.test(last5)) return fail('請填寫 5 位數字');
+  if (!/^\d{5}$/.test(last5)) return fail('麻煩您填寫 5 位數字');
   const r = await findOwn(DB, b);
   if (!r) return fail(NOT_FOUND);
-  if (!PAYS[r['付款方式']].atm) return fail('這張訂單不需要匯款');
+  if (!PAYS[r['付款方式']].atm) return fail('這張訂單不需要匯款喔');
   const row = await DB.prepare(
-    'UPDATE farm_orders SET "後五碼" = ?2, "狀態" = \'待對帳\', "更新時間" = ?3 ' +
+    'UPDATE farm_orders SET "後五碼" = ?2, "狀態" = \'待對帳\', "回報時間" = ?3, "更新時間" = ?3 ' +
     'WHERE id = ?1 AND "狀態" IN (\'待付款\',\'待對帳\') RETURNING *').bind(r.id, last5, tw()).first();
-  if (!row) return fail('這張訂單已經處理過了，不用再回報');
+  if (!row) return fail('這張訂單已經處理好了，不用再回報喔');
   if (r['後五碼'] !== last5) await addEvent(DB, r['訂單編號'], '已回報匯款');
   return json({ ok: true, order: publicOrder(row) });
 }
@@ -329,7 +329,7 @@ async function cancel(DB, b, mail) {
   const row = await DB.prepare(
     `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" IN ('transfer','pickup_transfer') AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
     `WHERE id = ?1 AND "狀態" IN (${CAN_CANCEL.map(s => `'${s}'`).join(',')}) RETURNING *`).bind(r.id, tw()).first();
-  if (!row) return fail(['已出貨', '已送達'].includes(r['狀態']) ? '商品已經寄出，不能取消了' : '這張訂單不能再取消');
+  if (!row) return fail(['已出貨', '已送達'].includes(r['狀態']) ? '不好意思，商品已經寄出，沒辦法取消了' : '不好意思，這張訂單沒辦法取消了');
   await addEvent(DB, row['訂單編號'], row['狀態'] === '待退款' ? '取消要退款' : '客人取消');
   return json({ ok: true, mailed: mail(row, row['狀態'] === '待退款' ? 'refunding' : 'cancelled'), order: publicOrder(row) });
 }
@@ -342,6 +342,7 @@ async function list(DB, b) {
   return json({
     ok: true, sender: s ? JSON.parse(s.v) : SENDER, orders: (rs.results || []).map(r => ({
       ...publicOrder(r), bank: undefined, id: r.id, name: r['姓名'], phone: r['電話'], email: r['信箱'], addr: r['地址'] || '', note: r['備註'] || '',
+      reportAt: r['回報時間'] || '', checkAt: r['對帳時間'] || '',
     })),
   });
 }
@@ -353,7 +354,10 @@ async function setStatus(DB, b, mail) {
     const o = await DB.prepare('SELECT * FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
     if (o && PAYS[o['付款方式']].home && !o['託運單號']) return fail('還沒填黑貓單號，不能標記' + b.status);
   }
-  const row = await DB.prepare('UPDATE farm_orders SET "狀態" = ?2, "更新時間" = ?3 WHERE id = ?1 AND "狀態" = ?4 AND "狀態" <> ?2 RETURNING *')
+  const row = await DB.prepare('UPDATE farm_orders SET "狀態" = ?2, "更新時間" = ?3, ' +
+    // 收到匯款(待付款／待對帳 → 待出貨／待取貨)記下對帳時間；改回去就清掉
+    `"對帳時間" = CASE WHEN ?2 IN ('待付款','待對帳') THEN NULL WHEN "付款方式" IN ('transfer','pickup_transfer') AND "狀態" IN ('待付款','待對帳') AND ?2 IN ('待出貨','待取貨') THEN ?3 ELSE "對帳時間" END ` +
+    'WHERE id = ?1 AND "狀態" = ?4 AND "狀態" <> ?2 RETURNING *')
     .bind(Number(b.id), b.status, tw(), String(b.from || '')).first();
   if (!row) {
     const cur = await DB.prepare('SELECT "狀態" AS s FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
@@ -361,7 +365,7 @@ async function setStatus(DB, b, mail) {
   }
   const event = b.status === '已出貨' ? 'shipped'
     : b.status === '已取消' ? (b.from === '待退款' ? 'refunded' : 'cancelled') : '';
-  return json({ ok: true, mailed: event ? mail(row, event) : false });
+  return json({ ok: true, checkAt: row['對帳時間'] || '', mailed: event ? mail(row, event) : false });
 }
 
 // 空白 = 清掉單號
