@@ -44,14 +44,24 @@
 .farm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .farm-act .btn { padding: 8px 14px; font-size: 13px; width: auto; flex: none; }
 .farm-act select { margin-left: auto; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font: inherit; font-size: 13px; }
-/* 即時通知卡：任何分頁都看得到，點了切到農場訂單，不會自己消失 */
-.farm-news { position: fixed; top: 16px; left: 50%; z-index: 900; display: grid; gap: 10px; width: min(420px, calc(100vw - 24px)); transform: translateX(-50%); }
-.farm-news-card { display: flex; align-items: flex-start; border-radius: 14px; border-left: 7px solid #2e7d32; background: #fff; color: #222; box-shadow: 0 10px 34px rgba(0,0,0,.38); }
-.farm-news-card.bad { border-left-color: #c62828; }
-.farm-news-card .go { flex: 1; min-width: 0; padding: 14px 4px 14px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.farm-news-card b { display: block; font-size: 17px; }
-.farm-news-card span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
-.farm-news-card .x { min-width: 44px; min-height: 44px; border: 0; background: none; color: #666; font-size: 17px; cursor: pointer; }
+/* 即時通知：畫面左邊的藍莓寶寶用對話框說，任何分頁都看得到，點了切到農場訂單，不會自己消失 */
+.farm-news { position: fixed; top: 50%; left: max(8px, calc((100vw - 1040px) / 4 - 105px)); z-index: 41; width: 210px; transform: translateY(-50%); }
+.farm-news[hidden] { display: none; }
+.farm-news-cards { display: grid; gap: 8px; max-height: calc(100vh - 190px); padding: 4px 4px 12px; margin: 0 -4px; overflow: hidden auto; scrollbar-width: none; }
+.farm-news-card { position: relative; border: 2px solid #605980; border-radius: 16px; background: #fff; color: #3a3550; box-shadow: 0 6px 18px rgba(0,0,0,.18); animation: farm-pop .25s ease-out; }
+.farm-news-card:last-child::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 14px; height: 14px; margin-left: -7px; background: #fff; border: solid #605980; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.farm-news-card.bad { border-color: #c62828; }
+.farm-news-card.bad::after { border-color: #c62828; }
+.farm-news-card .go { display: block; width: 100%; padding: 12px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.farm-news-card b { display: block; padding-right: 22px; font-size: 16px; line-height: 1.5; }
+.farm-news-card.bad b { color: #c62828; }
+.farm-news-card .go span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.farm-news-card .x { position: absolute; top: 0; right: 0; width: 40px; height: 40px; border: 0; background: none; color: #777; font-size: 15px; cursor: pointer; }
+.farm-baby { display: block; width: 130px; height: auto; margin: 4px auto 0; animation: farm-hi 2.4s ease-in-out infinite; }
+@keyframes farm-hi { 0%, 100% { transform: rotate(0); } 50% { transform: translateY(-5px) rotate(3deg); } }
+@keyframes farm-pop { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 1480px) { .farm-news { top: auto; bottom: 16px; left: 12px; transform: none; } .farm-baby { width: 96px; margin-left: 10px; } .farm-news-card:last-child::after { left: 58px; } }
+@media (prefers-reduced-motion: reduce) { .farm-baby, .farm-news-card { animation: none; } }
 /* 對帳區 */
 #tab-farm .farm-recon-pill { border: 2px solid var(--accent); font-weight: 700; }
 .farm-recon-q { width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-input); color: var(--text); font: inherit; font-size: 16px; }

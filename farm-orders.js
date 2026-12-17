@@ -218,19 +218,22 @@ function showFarmNews(list) {
     : list.map(e => ({ id: e.id, title: FARM_NEWS_TITLE[e.type] || e.type, bad: e.type.includes("取消"), body: [e.no, e.text, e.total && `${farmMoney(e.total)}(${e.how})`].filter(Boolean).join("\n") }));
   let box = document.getElementById("farmNews");
   if (!box) {
-    box = Object.assign(document.createElement("div"), { id: "farmNews", className: "farm-news" });
-    box.setAttribute("role", "status");
+    // 左邊的藍莓寶寶用對話框說(右邊是招福貓);全部關掉寶寶就收起來
+    box = Object.assign(document.createElement("aside"), { id: "farmNews", className: "farm-news" });
+    box.innerHTML = `<div class="farm-news-cards" role="status"></div><img class="farm-baby" src="logos/farm-baby.svg" alt="" width="497" height="394">`;
     document.body.appendChild(box);
   }
+  const say = box.firstChild, close = el => { el.remove(); box.hidden = !say.children.length; };
+  box.hidden = false;
   for (const c of cards) {
     const el = document.createElement("div");
     el.className = "farm-news-card" + (c.bad ? " bad" : "");
     el.innerHTML = `<button type="button" class="go"><b>${escapeHtml(c.title)}</b><span>${escapeHtml(c.body)}</span></button><button type="button" class="x" aria-label="關掉">✕</button>`;
-    const go = () => { el.remove(); farmFilter = "待處理"; switchTab("farm"); };
+    const go = () => { close(el); farmFilter = "待處理"; switchTab("farm"); };
     el.querySelector(".go").onclick = go;
-    el.querySelector(".x").onclick = () => el.remove();
-    box.prepend(el);
-    while (box.children.length > 4) box.lastChild.remove();
+    el.querySelector(".x").onclick = () => close(el);
+    say.prepend(el);
+    while (say.children.length > 4) say.lastChild.remove();
     gcNotify(c.title, c.body, "farm-" + c.id, false, go);
   }
 }
