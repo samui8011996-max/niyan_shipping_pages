@@ -1,0 +1,25 @@
+/* HIHI 農場訂單分頁 */
+.farm-tab { grid-column: 1 / -1; }
+.farm-count { min-width: 28px; padding: 2px 9px; border-radius: 99px; background: var(--c); color: #fff; font-weight: 700; text-align: center; }
+.tab.active .farm-count { background: #fff; color: var(--c); }
+.farm-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 12px; }
+.farm-list { display: grid; gap: 12px; }
+.farm-order { border: 1px solid var(--border); border-left: 5px solid var(--fc, var(--border)); border-radius: 12px; padding: 14px 16px; background: var(--bg-card-2); }
+.farm-order[data-s="待付款"] { --fc: var(--cat-gray-border); }
+.farm-order[data-s="待對帳"] { --fc: var(--cat-orange-border); }
+.farm-order[data-s="待出貨"] { --fc: var(--cat-cyan-border); }
+.farm-order[data-s="待取貨"] { --fc: var(--cat-lavender-border); }
+.farm-order[data-s="待退款"] { --fc: var(--cat-red-border); }
+.farm-order[data-s="已出貨"], .farm-order[data-s="已取貨"] { --fc: var(--cat-green-border); }
+.farm-order[data-s="已取消"] { opacity: .6; }
+.farm-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--text-dim); }
+.farm-top b { font-size: 16px; color: var(--text); }
+.farm-state { padding: 2px 10px; border-radius: 99px; border: 1.5px solid var(--fc); color: var(--text); font-weight: 700; }
+.farm-total { margin-left: auto; font-size: 18px; font-weight: 700; color: var(--text); }
+.farm-items { margin: 10px 0; font-size: 17px; font-weight: 700; line-height: 1.6; color: var(--text); }
+.farm-who { font-size: 14px; line-height: 1.8; color: var(--text); overflow-wrap: anywhere; }
+.farm-last5 { display: inline-block; margin-top: 8px; padding: 6px 12px; border-radius: 8px; background: var(--cat-orange-bg); color: var(--cat-orange-text); font-size: 14px; }
+.farm-last5 b { font-size: 20px; letter-spacing: .1em; }
+.farm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.farm-act .btn { padding: 8px 14px; font-size: 13px; width: auto; flex: none; }
+.farm-act select { margin-left: auto; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font: inherit; font-size: 13px; }

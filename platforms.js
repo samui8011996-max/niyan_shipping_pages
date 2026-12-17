@@ -37,7 +37,7 @@ const PLATFORMS = [
 ];
 
 // 不屬於任何平台的共用工具分頁(沒有平台資訊列)
-const TOOL_TABS = ["problems", "returns", "abbr"];
+const TOOL_TABS = ["problems", "returns", "abbr", "farm"];
 
 const LINE_SUB_IDS = PLATFORMS.find(p => p.id === "line").subs.map(s => s.id);
 let lineSub = "shipping";   // LINE禮物 上次看的子功能,切回來時接著看
@@ -64,6 +64,7 @@ function switchTab(name) {
 
   maybeLoadProblemsOnTabSwitch(panel);
   maybeLoadReturnsOnTabSwitch(panel);
+  maybeLoadFarmOnTabSwitch(panel);
   return true;
 }
 

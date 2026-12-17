@@ -95,3 +95,25 @@ CREATE TABLE IF NOT EXISTS cake_orders (
   "日期" TEXT,      -- 上傳日期 YYYY/MM/DD
   "建立時間" TEXT NOT NULL
 );
+
+-- HIHI 農場訂單(2026-12-16):農場購買頁 hihifarmhoulong.com/shop.html 送來的單,functions/farm.js 就地建表。
+-- 「品項」是 JSON [{sku,name,short,price,qty}],下單當下的品名價格照抄,之後改價不影響舊單。
+-- 「送單碼」是前端每張單產生一次的亂碼,擋連按兩次/斷線重送。
+CREATE TABLE IF NOT EXISTS farm_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  "訂單編號" TEXT NOT NULL UNIQUE,
+  "送單碼" TEXT UNIQUE,
+  "姓名" TEXT NOT NULL,
+  "電話" TEXT NOT NULL,
+  "信箱" TEXT NOT NULL,
+  "地址" TEXT,                 -- 現場取貨留空
+  "備註" TEXT,
+  "付款方式" TEXT NOT NULL,    -- transfer / cod / pickup
+  "品項" TEXT NOT NULL,
+  "總額" INTEGER NOT NULL,     -- 標價都已含運費,沒有另外的運費欄
+  "後五碼" TEXT,
+  "狀態" TEXT NOT NULL,        -- 待付款 待對帳 待出貨 待取貨 待退款 已出貨 已取貨 已取消
+  "建立時間" TEXT NOT NULL,
+  "更新時間" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS farm_orders_phone ON farm_orders ("電話", "建立時間");

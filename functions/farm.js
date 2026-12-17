@@ -1,0 +1,280 @@
+/**
+ * HIHI 農場訂單 — Cloudflare Pages Function
+ * 路由：POST /farm（農場購買頁 hihifarmhoulong.com/shop.html 跨網域送來；出貨幫手「HIHI農場訂單」分頁也用這支）
+ *
+ * 客人用(不用密碼)：
+ *   create  送出訂單。金額一律由這裡的 PRODUCTS 重算，不相信前端送來的價格
+ *   lookup  訂單編號 + 電話或信箱 → 看自己的訂單(不回姓名地址)
+ *   paid    同上 → 回報匯款帳號後五碼
+ *   cancel  同上 → 取消訂單；只要出貨幫手還沒按出貨／取貨都可以。轉帳單已付款的會變「待退款」
+ * 自己人用(要密碼，跟遊戲名單同一把 LEADS_KEY)：
+ *   list / status / delete
+ *
+ * 訂單有客人姓名電話地址，沒設 LEADS_KEY 時 list 一律拒絕，不會變成公開。
+ * 寄信：下單、出貨、取消、退款會寄信給客人。透過農場 Gmail 的 Apps Script 寄，
+ *   Pages 環境變數 FARM_MAIL_URL(網址)、FARM_MAIL_KEY(暗號)；沒設定就不寄，訂單照收。
+ *
+ * 改價錢：這裡的 PRODUCTS 和農場網站 shop.js 的 PRODUCTS 要一起改(對不起來時客人會被擋下並提示重新整理)。
+ */
+
+// 所有標價都已含運費(使用者 2026-12-16)；short = 出貨時看的簡寫
+const PRODUCTS = {
+  'HH-TM-01': { name: '陽光小番茄 1 盒', short: '番茄1盒', price: 250 },
+  'HH-TM-02': { name: '陽光小番茄 2 盒', short: '番茄2盒', price: 400 },
+  'HH-TM-04': { name: '陽光小番茄 4 盒', short: '番茄4盒', price: 750 },
+  'HH-TM-20': { name: '陽光小番茄 20 盒（團購組）', short: '番茄20盒', price: 3000 },
+  'HH-BB-01': { name: '台灣藍莓鮮果 125g', short: '藍莓1盒', price: 200 },
+  'HH-BB-06': { name: '台灣藍莓鮮果 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓6盒', price: 1200 },
+  'HH-BL-01': { name: '台灣藍莓大果 18mm 125g', short: '藍莓(大果)1盒', price: 240 },
+  'HH-BL-06': { name: '台灣藍莓大果 18mm 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓(大果)6盒', price: 1440 },
+  'HH-POP-01': { name: '藍莓爆薏仁（罐裝）', short: '爆薏仁1罐', price: 330 },
+};
+const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
+const MAX_QTY = 50;
+
+// 付款方式 → 取貨方式、訂單一開始的狀態
+const PAYS = {
+  transfer: { name: '銀行轉帳', home: true, first: '待付款' },
+  cod: { name: '貨到付款', home: true, first: '待出貨' },
+  pickup: { name: '現場取貨付款', home: false, first: '待取貨' },
+};
+const STATUSES = ['待付款', '待對帳', '待出貨', '待取貨', '待退款', '已出貨', '已取貨', '已取消'];
+const CAN_CANCEL = ['待付款', '待對帳', '待出貨', '待取貨'];
+const SHOP_PAGE = 'https://hihifarmhoulong.com/shop.html';
+const DONE = ['已出貨', '已取貨', '已取消'];
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+const json = o => new Response(JSON.stringify(o), {
+  headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS },
+});
+const fail = (error, more) => json({ ok: false, error, ...more });
+const tw = (ms = Date.now()) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+const text = (v, max) => String(v ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim().slice(0, max);
+const phoneOf = v => String(v ?? '').replace(/\D/g, '').replace(/^886/, '0');
+
+const mailOf = v => String(v ?? '').trim().toLowerCase();
+const isMail = v => v.length <= 100 && /^[^\s@<>"',;:()\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v);
+
+export async function onRequestOptions() {
+  return new Response(null, { headers: CORS });
+}
+
+export async function onRequestPost({ request, env, waitUntil }) {
+  let body;
+  try { body = JSON.parse(await request.text()); } catch (_) { return fail('資料格式不對'); }
+  if (!body || typeof body !== 'object') return fail('資料格式不對');
+  try {
+    if (!env.DB) throw new Error('D1 尚未綁定(DB)');
+    await ensureTable(env.DB);
+    // 寄信放背景做，信寄不出去也不影響訂單
+    const mail = (row, event) => {
+      if (!env.FARM_MAIL_URL || !env.FARM_MAIL_KEY) return false;
+      waitUntil(sendMail(env, row, event).catch(e => console.error('寄信失敗', row['訂單編號'], e.message)));
+      return true;
+    };
+    switch (body.action) {
+      case 'create': return await create(env.DB, body, mail);
+      case 'lookup': return await lookup(env.DB, body);
+      case 'paid': return await paid(env.DB, body);
+      case 'cancel': return await cancel(env.DB, body, mail);
+      case 'list': case 'status': case 'delete': {
+        const want = String(env.LEADS_KEY || '');
+        if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 LEADS_KEY)');
+        if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
+        if (body.action === 'list') return await list(env.DB, body);
+        if (body.action === 'status') return await setStatus(env.DB, body, mail);
+        return await remove(env.DB, body);
+      }
+      default: return fail('沒有這個功能');
+    }
+  } catch (err) {
+    console.error(err);
+    return fail('系統忙碌中，請稍後再試');
+  }
+}
+
+let tableReady = false;
+async function ensureTable(DB) {
+  if (tableReady) return;
+  await DB.prepare(
+    'CREATE TABLE IF NOT EXISTS farm_orders (' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, "訂單編號" TEXT NOT NULL UNIQUE, "送單碼" TEXT UNIQUE, ' +
+    '"姓名" TEXT NOT NULL, "電話" TEXT NOT NULL, "信箱" TEXT NOT NULL, "地址" TEXT, "備註" TEXT, "付款方式" TEXT NOT NULL, ' +
+    '"品項" TEXT NOT NULL, "總額" INTEGER NOT NULL, ' +
+    '"後五碼" TEXT, "狀態" TEXT NOT NULL, "建立時間" TEXT NOT NULL, "更新時間" TEXT NOT NULL)'
+  ).run();
+  await DB.prepare('CREATE INDEX IF NOT EXISTS farm_orders_phone ON farm_orders ("電話", "建立時間")').run();
+  tableReady = true;
+}
+
+// 不含 0/O、1/I/L，客人念電話或手抄才不會錯
+function orderNo() {
+  const abc = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  const r = crypto.getRandomValues(new Uint8Array(5));
+  return 'HH' + tw().slice(5, 10).replace('-', '') + [...r].map(n => abc[n % abc.length]).join('');
+}
+
+const publicOrder = r => ({
+  no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']]?.name || '', status: r['狀態'],
+  items: JSON.parse(r['品項']), total: r['總額'],
+  last5: r['後五碼'] || '', time: r['建立時間'],
+  bank: r['付款方式'] === 'transfer' && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
+  canCancel: CAN_CANCEL.includes(r['狀態']),
+});
+
+async function create(DB, b, mail) {
+  if (b.website) return fail('送出失敗，請重新整理再試');   // 隱藏欄位，只有機器人會填
+  const token = text(b.token, 60);
+  if (token.length < 16) return fail('請重新整理頁面再試一次');
+
+  // 同一張單連按兩次、或斷線重送 → 回原本那張，不會重複成立
+  const same = await DB.prepare('SELECT * FROM farm_orders WHERE "送單碼" = ?1').bind(token).first();
+  if (same) return json({ ok: true, order: publicOrder(same) });
+
+  const pay = Object.hasOwn(PAYS, b.pay) ? PAYS[b.pay] : null;
+  if (!pay) return fail('請選擇付款方式');
+  const name = text(b.name, 30), phone = phoneOf(b.phone), email = mailOf(b.email), addr = pay.home ? text(b.addr, 120) : '';
+  if (!name) return fail('請填寫姓名');
+  if (!/^0\d{8,9}$/.test(phone)) return fail('電話號碼不正確，請再確認一次');
+  if (!isMail(email)) return fail('信箱格式不正確，請再確認一次');
+  if (pay.home && (addr.length < 8 || !/[縣市]/.test(addr))) return fail('請填寫完整地址（含縣市）');
+
+  const qty = {};
+  for (const it of Array.isArray(b.items) ? b.items.slice(0, 30) : []) {
+    const sku = String(it?.sku || ''), n = Number(it?.qty);
+    if (!Object.hasOwn(PRODUCTS, sku)) return fail('有商品已下架，請重新整理頁面', { stale: true });
+    if (!Number.isInteger(n) || n < 1) return fail('商品數量不正確');
+    qty[sku] = (qty[sku] || 0) + n;
+    if (qty[sku] > MAX_QTY) return fail(`每項商品一次最多 ${MAX_QTY} 組，大量訂購請直接與我們聯絡`);
+  }
+  const skus = Object.keys(qty);
+  if (!skus.length) return fail('購物車是空的');
+  const items = skus.map(sku => ({ sku, name: PRODUCTS[sku].name, short: PRODUCTS[sku].short, price: PRODUCTS[sku].price, qty: qty[sku] }));
+  const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+  if (Number(b.total) !== total) return fail('商品價格有更新，請重新整理頁面再送出', { stale: true });
+
+  const recent = await DB.prepare('SELECT COUNT(*) AS n FROM farm_orders WHERE ("電話" = ?1 OR "信箱" = ?3) AND "建立時間" > ?2')
+    .bind(phone, tw(Date.now() - 10 * 60 * 1000), email).first();
+  if (recent.n >= 5) return fail('短時間內下單次數過多，請 10 分鐘後再試');
+
+  const t = tw();
+  for (let i = 0; i < 3; i++) {
+    const row = await DB.prepare(
+      'INSERT INTO farm_orders ("訂單編號","送單碼","姓名","電話","信箱","地址","備註","付款方式","品項","總額","狀態","建立時間","更新時間") ' +
+      'VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12) ON CONFLICT DO NOTHING RETURNING *'
+    ).bind(orderNo(), token, name, phone, email, addr, text(b.note, 200), b.pay, JSON.stringify(items), total, pay.first, t).first();
+    if (row) return json({ ok: true, mailed: mail(row, 'created'), order: publicOrder(row) });
+    const dup = await DB.prepare('SELECT * FROM farm_orders WHERE "送單碼" = ?1').bind(token).first();
+    if (dup) return json({ ok: true, order: publicOrder(dup) });
+  }
+  throw new Error('訂單編號連續重複');
+}
+
+// contact = 電話或信箱，對得上其中一個就是本人
+const findOwn = (DB, b) => {
+  const c = String(b.contact ?? ''), byMail = c.includes('@');
+  return DB.prepare(`SELECT * FROM farm_orders WHERE "訂單編號" = ?1 AND "${byMail ? '信箱' : '電話'}" = ?2`)
+    .bind(text(b.no, 20).toUpperCase(), byMail ? mailOf(c) : phoneOf(c)).first();
+};
+const NOT_FOUND = '找不到訂單，請確認訂單編號和電話（或信箱）';
+
+async function lookup(DB, b) {
+  const r = await findOwn(DB, b);
+  return r ? json({ ok: true, order: publicOrder(r) }) : fail(NOT_FOUND);
+}
+
+async function paid(DB, b) {
+  const last5 = String(b.last5 || '').trim();
+  if (!/^\d{5}$/.test(last5)) return fail('請填寫 5 位數字');
+  const r = await findOwn(DB, b);
+  if (!r) return fail(NOT_FOUND);
+  if (r['付款方式'] !== 'transfer') return fail('這張訂單不需要匯款');
+  const row = await DB.prepare(
+    'UPDATE farm_orders SET "後五碼" = ?2, "狀態" = \'待對帳\', "更新時間" = ?3 ' +
+    'WHERE id = ?1 AND "狀態" IN (\'待付款\',\'待對帳\') RETURNING *').bind(r.id, last5, tw()).first();
+  return row ? json({ ok: true, order: publicOrder(row) }) : fail('這張訂單已經處理過了，不用再回報');
+}
+
+// 已經匯款(填過後五碼，或農場已對帳)的轉帳單 → 待退款，其他直接取消
+async function cancel(DB, b, mail) {
+  const r = await findOwn(DB, b);
+  if (!r) return fail(NOT_FOUND);
+  const row = await DB.prepare(
+    `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" = 'transfer' AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
+    `WHERE id = ?1 AND "狀態" IN (${CAN_CANCEL.map(s => `'${s}'`).join(',')}) RETURNING *`).bind(r.id, tw()).first();
+  if (!row) return fail(r['狀態'] === '已出貨' ? '商品已經寄出，不能取消了' : '這張訂單不能再取消');
+  return json({ ok: true, mailed: mail(row, row['狀態'] === '待退款' ? 'refunding' : 'cancelled'), order: publicOrder(row) });
+}
+
+// all = true 連已完成的也列(最近 300 筆)；平常只列還沒處理完的
+async function list(DB, b) {
+  const where = b.all ? '' : `WHERE "狀態" NOT IN (${DONE.map(s => `'${s}'`).join(',')})`;
+  const rs = await DB.prepare(`SELECT * FROM farm_orders ${where} ORDER BY id DESC LIMIT 300`).all();
+  return json({
+    ok: true, orders: (rs.results || []).map(r => ({
+      ...publicOrder(r), bank: undefined, id: r.id, name: r['姓名'], phone: r['電話'], email: r['信箱'], addr: r['地址'] || '', note: r['備註'] || '',
+    })),
+  });
+}
+
+// from = 畫面上看到的狀態。客人可能剛好取消了，對不起來就不改，免得把已取消的單寄出去
+async function setStatus(DB, b, mail) {
+  if (!STATUSES.includes(b.status)) return fail('沒有這個狀態');
+  const row = await DB.prepare('UPDATE farm_orders SET "狀態" = ?2, "更新時間" = ?3 WHERE id = ?1 AND "狀態" = ?4 AND "狀態" <> ?2 RETURNING *')
+    .bind(Number(b.id), b.status, tw(), String(b.from || '')).first();
+  if (!row) {
+    const cur = await DB.prepare('SELECT "狀態" AS s FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
+    return cur ? fail(`這張訂單已經變成「${cur.s}」，沒有更改`, { status: cur.s }) : fail('找不到這張訂單');
+  }
+  const event = b.status === '已出貨' ? 'shipped'
+    : b.status === '已取消' ? (b.from === '待退款' ? 'refunded' : 'cancelled') : '';
+  return json({ ok: true, mailed: event ? mail(row, event) : false });
+}
+
+async function remove(DB, b) {
+  const rs = await DB.prepare('DELETE FROM farm_orders WHERE id = ?1').bind(Number(b.id)).run();
+  return rs.meta.changes ? json({ ok: true }) : fail('找不到這張訂單');
+}
+
+/* ---------- 寄信 ----------
+ * 信裡不放客人自己填的姓名、備註：任何人都能在下單頁填別人的信箱，不能讓人拿來夾帶文字寄給第三者。
+ */
+const MAILS = {
+  created: ['訂單已收到', r => ({
+    transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就會安排出貨。',
+    cod: '謝謝你的訂購！我們會儘快安排出貨，收到貨時再付款。',
+    pickup: '謝謝你的訂購！取貨時現場付款就可以。',
+  }[r['付款方式']])],
+  shipped: ['商品已寄出', () => '你訂購的商品已經寄出，請留意配送電話。收到後請儘快冷藏，若有損壞或短少，請拍照儘快聯絡我們。'],
+  cancelled: ['訂單已取消', () => '這張訂單已經取消。'],
+  refunding: ['訂單已取消，將為你退款', () => '這張訂單已經取消，我們會與你聯絡退款。'],
+  refunded: ['退款完成', () => '這張訂單的款項已經退回，請確認帳戶。'],
+};
+
+async function sendMail(env, r, event) {
+  const [title, say] = MAILS[event], money = n => '$' + n.toLocaleString('en-US');
+  const link = `${SHOP_PAGE}?no=${r['訂單編號']}#order`;
+  const items = JSON.parse(r['品項']);
+  const bank = event === 'created' && r['付款方式'] === 'transfer'
+    ? [['銀行', `${BANK.bank}（${BANK.code}）`], ['帳號', BANK.account], ['戶名', BANK.holder], ['金額', money(r['總額'])]] : [];
+  const row = (a, b, st = '') => `<tr><td style="padding:5px 16px 5px 0;${st}">${a}</td><td style="padding:5px 0;text-align:right;${st}">${b}</td></tr>`;
+  const html = `<div style="max-width:520px;margin:0 auto;padding:28px 24px;background:#f3f0e8;color:#4d4a55;font:16px/1.8 'Noto Sans TC','Microsoft JhengHei',sans-serif">
+<p style="margin:0;color:#706793;font-weight:bold">HIHI 農場</p>
+<h1 style="margin:4px 0 12px;font-size:24px;color:#3a3550">${title}</h1>
+<p style="margin:0 0 12px">訂單編號 <b style="color:#40385f;font-size:19px">${r['訂單編號']}</b></p>
+<p style="margin:0 0 16px">${say(r)}</p>
+${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;background:#fff;border-radius:12px">${bank.map(x => row(x[0], `<b>${x[1]}</b>`)).join('')}</table>` : ''}
+<table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${row(`總金額（${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
+<p style="margin:22px 0"><a href="${link}" style="display:inline-block;padding:11px 26px;background:#605980;color:#fff;border-radius:99px;text-decoration:none">查看訂單</a></p>
+<p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是你訂購的嗎？請忽略這封信。</p></div>`;
+  const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
+  const res = await fetch(env.FARM_MAIL_URL, {
+    method: 'POST', body: JSON.stringify({ key: env.FARM_MAIL_KEY, to: r['信箱'], subject: `【HIHI 農場】${title} ${r['訂單編號']}`, html, plain }),
+  });
+  const out = (await res.text()).trim();
+  if (out !== 'ok') throw new Error(out.slice(0, 200));
+}

@@ -14,6 +14,9 @@ document.getElementById("returnDate").value = todayStr("-");
   if (!switchTab(last || "line")) switchTab("line");   // 存的值認不得(改版前的舊分頁名)就回 LINE禮物
 })();
 
+// 農場新訂單數(只查這一次,沒輸入過密碼就不查)
+if (!document.getElementById("tab-farm").classList.contains("active")) loadFarmOrders(true);
+
 // 印單按鈕旁的紙張下拉 → 分割按鈕(要在下面「記住上次選擇」之前,值才會同步到箭頭提示)
 setupSplitButtons();
 

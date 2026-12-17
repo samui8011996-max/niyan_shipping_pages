@@ -21,6 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="farm-orders.css">
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <style>
@@ -1718,6 +1719,11 @@
         <img class="plat-logo" src="logos/coupang.png" alt="">
         <span class="plat-name">酷澎</span>
       </button>
+      <button class="tab plat farm-tab" data-tab="farm" style="--c:#605980" onclick="switchTab('farm')">
+        <img class="plat-logo" src="logos/hihi.png" alt="">
+        <span class="plat-name">HIHI農場訂單</span>
+        <span id="farmCount" class="farm-count" hidden></span>
+      </button>
     </div>
 
     <!-- 不分平台的共用工具 -->
@@ -1734,6 +1740,21 @@
     <div id="tab-none" class="tab-panel">
       <section class="card">
         <p id="noneText" class="none-text"></p>
+      </section>
+    </div>
+
+    <!-- HIHI 農場購買頁的訂單(farm-orders.js) -->
+    <div id="tab-farm" class="tab-panel">
+      <section class="card">
+        <div class="card-label">HIHI 農場訂單（藍莓・小番茄）</div>
+        <div class="actions" style="margin: 0;">
+          <button class="btn btn-primary" onclick="loadFarmOrders()">載入 / 重新整理</button>
+          <button class="btn btn-secondary" onclick="downloadFarmCsv()">下載 Excel 表(CSV)</button>
+          <a class="btn btn-secondary" style="text-decoration: none; text-align: center;" href="https://hihifarmhoulong.com/shop.html" target="_blank" rel="noopener noreferrer">看購買頁 ↗</a>
+        </div>
+        <div id="farmStatus" class="status" style="margin-top: 12px;">按「載入」看訂單，第一次要輸入密碼(跟遊戲名單同一組)</div>
+        <div id="farmFilter" class="farm-filter"></div>
+        <div id="farmList" class="farm-list"></div>
       </section>
     </div>
 
@@ -2794,6 +2815,7 @@
 <script src="laser-sync.js"></script>
 <script src="cake-sync.js"></script>
 <script src="game-leads.js"></script>
+<script src="farm-orders.js"></script>
 <script src="note-edit.js"></script>
 <script src="logistics-match.js"></script>
 <script src="problem-orders.js"></script>
