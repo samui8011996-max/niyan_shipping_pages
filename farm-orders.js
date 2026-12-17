@@ -9,6 +9,8 @@ const FARM_STATUSES = ["待付款", "待對帳", "待出貨", "待取貨", "待�
 const FARM_DONE = ["已出貨", "已送達", "已取貨", "已取消"];
 // 現在的狀態 → 下一步按鈕
 const FARM_NEXT = { "待付款": ["待出貨", "已收到款"], "待對帳": ["待出貨", "對帳完成"], "待出貨": ["已出貨", "標記已出貨"], "待取貨": ["已取貨", "標記已取貨"], "待退款": ["已取消", "已退款給客人"] };
+const FARM_CVS_URL = { "7-11": "https://eservice.7-11.com.tw/e-tracking/search.aspx", "全家": "https://fmec.famiport.com.tw/FP_Entrance/QueryBox" };   // 超商要自己貼代碼查
+const farmTrackName = o => o.ship === "cvs" ? "寄件代碼" : "黑貓單號";
 const FARM_TRACK_URL = no => `https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${encodeURIComponent(no)}&ReturnUrl=Trace.aspx`;
 let farmOrders = [];
 let farmSender = null;   // 託運單寄件人 { name, phone, addr },預設值在 functions/farm.js,在這裡改過的存 D1
@@ -151,10 +153,10 @@ function renderFarmOrders() {
       <div class="farm-items">${escapeHtml(farmItems(o))}</div>
       <div class="farm-who">${escapeHtml(o.name)}　${escapeHtml(o.phone)}　${escapeHtml(o.email)}${o.addr ? "<br>" + escapeHtml(o.addr) : ""}${o.note ? "<br>備註：" + escapeHtml(o.note) : ""}</div>
       ${o.last5 ? `<div class="farm-last5">匯款後五碼 <b>${escapeHtml(o.last5)}</b></div>` : ""}
-      ${o.ship === "home" && o.status !== "已取消" ? `<form class="farm-track" onsubmit="saveFarmTrack(event,${o.id})">
-        <label for="track${o.id}">黑貓單號</label><input id="track${o.id}" inputmode="numeric" autocomplete="off" placeholder="貼上託運單號" value="${escapeHtml(o.track)}">
+      ${o.ship !== "pickup" && o.status !== "已取消" ? `<form class="farm-track" onsubmit="saveFarmTrack(event,${o.id})">
+        <label for="track${o.id}">${farmTrackName(o)}</label><input id="track${o.id}" inputmode="${o.ship === "cvs" ? "text" : "numeric"}" autocomplete="off" placeholder="${o.ship === "cvs" ? "貼上" + o.cvs + "寄件代碼" : "貼上託運單號"}" value="${escapeHtml(o.track)}">
         <button class="btn btn-secondary">${o.track ? "更新" : "儲存"}</button>
-        ${o.track ? `<a href="${FARM_TRACK_URL(o.track)}" target="_blank" rel="noopener noreferrer">查配送進度 ↗</a>` : ""}</form>` : ""}
+        ${o.track ? `<a href="${o.ship === "cvs" ? FARM_CVS_URL[o.cvs] : FARM_TRACK_URL(o.track)}" target="_blank" rel="noopener noreferrer">查配送進度 ↗</a>` : ""}</form>` : ""}
       ${o.trace ? `<div class="farm-trace">黑貓：<b>${escapeHtml(o.trace)}</b>　${escapeHtml(o.traceTime.slice(5))}</div>` : ""}
       ${o.trackOld ? `<div class="farm-trace old">⚠ ${farmOldTrack(o)}</div>` : ""}
       <div class="farm-act">
@@ -241,14 +243,14 @@ function setupFarmNews() {
 
 async function setFarmStatus(id, status) {
   const o = farmOrders.find(x => x.id === id);
-  if (o.ship === "home" && ["已出貨", "已送達"].includes(status)) {
+  if (o.ship !== "pickup" && ["已出貨", "已送達"].includes(status)) {
     // 宅配一定要有黑貓單號才能出貨;填了沒按儲存就按出貨 → 先幫忙存
     const el = document.getElementById("track" + id);
     if (!(el ? el.value.trim() : o.track)) {
-      setStatus("farmStatus", "error", `✗ ${o.no}:請先填黑貓單號,才能標記${status}`);
+      setStatus("farmStatus", "error", `✗ ${o.no}:請先填${farmTrackName(o)},才能標記${status}`);
       renderFarmOrders();   // 下拉選單跳回原本的狀態
       const box = document.getElementById("track" + id);
-      if (box) { box.classList.add("need"); box.placeholder = "請先填黑貓單號"; box.focus(); }
+      if (box) { box.classList.add("need"); box.placeholder = "請先填" + farmTrackName(o); box.focus(); }
       return;
     }
     if (!await putFarmTrack(id)) {   // 單號格式不對:打的字留著讓他改,只把選單跳回去

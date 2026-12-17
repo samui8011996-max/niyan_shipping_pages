@@ -77,3 +77,4 @@
   .farm-recon .do:empty { display: none; }
 }
 .farm-total small { margin-right: 10px; font-size: 13px; font-weight: 400; color: var(--text-dim); }
+.farm-link { text-decoration: none; }

@@ -34,13 +34,17 @@ const PRODUCTS = {
   'HH-BL-06': { name: '台灣藍莓大果 18mm 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓(大果)6盒', price: 1440 },
   'HH-POP-02': { name: '藍莓爆薏仁 24g', short: '爆薏仁1包', price: 69, dry: true },   // HH-POP-01 是停賣的罐裝，舊訂單還會出現
 };
-const COLD_FEE = 200, DRY_FEE = 80;       // 農場網站 shop.js 也有一份，改的時候兩邊一起改
+const COLD_FEE = 200, DRY_FEE = 80, CVS_FEE = 60;   // 黑貓冷藏／黑貓常溫／超商店到店，每張訂單一次。 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
 // 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const PICKUP = '商品備好後，我們會打電話通知您，再麻煩您到隱倉咖啡取貨：苗栗縣後龍鎮田心路51號（後龍農會內）。取貨時間：週六、日 10:00–17:00，週一、二 12:00–17:00（週三、四、五公休）。';
 // 黑貓託運單寄件人的預設值(使用者 2026-12-17 同意直接寫)；在出貨幫手改過的話以 farm_settings 那份為準
 const SENDER = { name: 'HIHI 農場', phone: '0918556212', addr: '苗栗縣後龍鎮大山里5鄰80號' };
 const MAX_QTY = 50;
+const CVS = ['7-11', '全家'];              // 地址欄存「【7-11】門市名稱（店號或地址）」
+const cvsOf = r => PAYS[r['付款方式']].cvs ? CVS.find(c => (r['地址'] || '').startsWith(`【${c}】`)) || '' : '';
+const shipOf = p => p.home ? 'home' : p.cvs ? 'cvs' : 'pickup';
+const shipNameOf = r => { const p = PAYS[r['付款方式']]; return p.home ? '黑貓宅配' : p.cvs ? (cvsOf(r) || '超商') + ' 取貨' : '現場取貨'; };
 
 // 取貨 + 付款的組合。home = 黑貓宅配(false 是現場取貨)，atm = 要匯款對帳，first = 一開始的狀態
 const PAYS = {
@@ -48,6 +52,7 @@ const PAYS = {
   cod: { name: '貨到付款', home: true, first: '待出貨' },
   pickup: { name: '現場付款', home: false, first: '待取貨' },
   pickup_transfer: { name: 'ATM 轉帳', home: false, atm: true, first: '待付款' },
+  cvs_transfer: { name: 'ATM 轉帳', cvs: true, atm: true, first: '待付款' },   // 超商取貨不付款：只收常溫商品、先轉帳，門市客人自己填，人工用交貨便／店到店寄
 };
 const STATUSES = ['待付款', '待對帳', '待出貨', '待取貨', '待退款', '已出貨', '已送達', '已取貨', '已取消'];
 const CAN_CANCEL = ['待付款', '待對帳', '待出貨', '待取貨'];
@@ -151,7 +156,7 @@ const traceOf = r => ({
 });
 const publicOrder = r => ({
   no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']].name, atm: !!PAYS[r['付款方式']].atm,
-  ship: PAYS[r['付款方式']].home ? 'home' : 'pickup', shipName: PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨', status: r['狀態'],
+  ship: shipOf(PAYS[r['付款方式']]), shipName: shipNameOf(r), cvs: cvsOf(r), status: r['狀態'],
   items: JSON.parse(r['品項']), total: r['總額'], fee: Number(r['運費']) || 0,
   last5: r['後五碼'] || '', track: r['託運單號'] || '', trace: traceOf(r).trace, traceTime: traceOf(r).trace ? r['物流時間'] : '', time: r['建立時間'],
   bank: PAYS[r['付款方式']].atm && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
@@ -177,7 +182,7 @@ async function news(DB, b) {
   const events = (rs.results || []).map(r => ({
     id: r.id, no: r.no, type: r.type, total: r.total,
     text: r.items ? JSON.parse(r.items).map(i => `${i.short} x${i.qty}`).join('、') : '',
-    how: r.pay ? `${PAYS[r.pay].home ? '黑貓宅配' : '現場取貨'}・${PAYS[r.pay].name}` : '',
+    how: r.pay ? `${{ home: '黑貓宅配', cvs: '超商取貨', pickup: '現場取貨' }[shipOf(PAYS[r.pay])]}・${PAYS[r.pay].name}` : '',
   }));
   return json({ ok: true, last: events.length ? events[events.length - 1].id : after, events });
 }
@@ -193,11 +198,17 @@ async function create(DB, b, mail) {
 
   const pay = Object.hasOwn(PAYS, b.pay) ? PAYS[b.pay] : null;
   if (!pay) return fail('請選擇付款方式');
-  const name = text(b.name, 30), phone = phoneOf(b.phone), email = mailOf(b.email), addr = pay.home ? text(b.addr, 120) : '';
+  const name = text(b.name, 30), phone = phoneOf(b.phone), email = mailOf(b.email), store = text(b.store, 30), storeNo = text(b.storeNo, 80);
+  const addr = pay.home ? text(b.addr, 120) : pay.cvs ? `【${b.cvs}】${store}（${storeNo}）` : '';
   if (!name) return fail('請填寫您的姓名');
   if (!/^0\d{8,9}$/.test(phone)) return fail('電話號碼好像不太對，麻煩您再確認一次');
   if (!isMail(email)) return fail('信箱格式好像不太對，麻煩您再確認一次');
   if (pay.home && (addr.length < 8 || !/[縣市]/.test(addr))) return fail('麻煩您填寫完整地址（含縣市），我們才能順利寄達');
+  if (pay.cvs) {
+    if (!CVS.includes(b.cvs)) return fail('請選擇 7-11 或全家');
+    if (store.length < 2 || storeNo.length < 4) return fail('麻煩您填寫取貨門市的名稱，和店號（或地址）');
+    if (!/^09\d{8}$/.test(phone)) return fail('超商到貨會傳簡訊通知，麻煩您填寫手機號碼');
+  }
 
   const qty = {};
   for (const it of Array.isArray(b.items) ? b.items.slice(0, 30) : []) {
@@ -209,8 +220,9 @@ async function create(DB, b, mail) {
   }
   const skus = Object.keys(qty);
   if (!skus.length) return fail('購物車是空的');
+  if (pay.cvs && skus.some(sku => !PRODUCTS[sku].dry)) return fail('不好意思，水果需要冷藏，沒辦法用超商取貨，麻煩您改選黑貓宅配或現場取貨');
   const items = skus.map(sku => ({ sku, name: PRODUCTS[sku].name, short: PRODUCTS[sku].short, price: PRODUCTS[sku].price, qty: qty[sku] }));
-  const fee = !pay.home ? 0 : skus.some(sku => !PRODUCTS[sku].dry) ? COLD_FEE : DRY_FEE;
+  const fee = pay.cvs ? CVS_FEE : !pay.home ? 0 : skus.some(sku => !PRODUCTS[sku].dry) ? COLD_FEE : DRY_FEE;
   const total = items.reduce((s, i) => s + i.price * i.qty, 0) + fee;   // 貨到付款黑貓代收的也是這個含運費的總額
   if (Number(b.total) !== total) return fail('不好意思，商品價格有更新，麻煩您重新整理頁面再送出', { stale: true });
 
@@ -286,7 +298,7 @@ async function readTcat(no) {
 async function refreshTrace(DB, gap, where, args) {
   try {
     const rs = await DB.prepare(
-      'UPDATE farm_orders SET "物流查詢時間" = ?1 WHERE id IN (SELECT id FROM farm_orders WHERE "狀態" IN (\'待出貨\',\'已出貨\') AND "託運單號" <> \'\' ' +
+      'UPDATE farm_orders SET "物流查詢時間" = ?1 WHERE id IN (SELECT id FROM farm_orders WHERE "狀態" IN (\'待出貨\',\'已出貨\') AND "託運單號" <> \'\' AND "付款方式" <> \'cvs_transfer\' ' +
       `AND COALESCE("物流查詢時間", '') < ?2 AND ${where} ORDER BY COALESCE("物流查詢時間", ''), id LIMIT 10) RETURNING *`
     ).bind(tw(), tw(Date.now() - gap), ...args).all();
     const done = await Promise.all((rs.results || []).map(async r => {
@@ -336,7 +348,7 @@ async function cancel(DB, b, mail) {
   const r = await findOwn(DB, b);
   if (!r) return fail(NOT_FOUND);
   const row = await DB.prepare(
-    `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" IN ('transfer','pickup_transfer') AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
+    `UPDATE farm_orders SET "狀態" = CASE WHEN "付款方式" IN ('transfer','pickup_transfer','cvs_transfer') AND "狀態" <> '待付款' THEN '待退款' ELSE '已取消' END, "更新時間" = ?2 ` +
     `WHERE id = ?1 AND "狀態" IN (${CAN_CANCEL.map(s => `'${s}'`).join(',')}) RETURNING *`).bind(r.id, tw()).first();
   if (!row) return fail(['已出貨', '已送達'].includes(r['狀態']) ? '不好意思，商品已經寄出，沒辦法取消了' : '不好意思，這張訂單沒辦法取消了');
   await addEvent(DB, row['訂單編號'], row['狀態'] === '待退款' ? '取消要退款' : '客人取消');
@@ -361,11 +373,11 @@ async function setStatus(DB, b, mail) {
   if (!STATUSES.includes(b.status)) return fail('沒有這個狀態');
   if (NEED_TRACK.includes(b.status)) {
     const o = await DB.prepare('SELECT * FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
-    if (o && PAYS[o['付款方式']].home && !o['託運單號']) return fail('還沒填黑貓單號，不能標記' + b.status);
+    if (o && shipOf(PAYS[o['付款方式']]) !== 'pickup' && !o['託運單號']) return fail(`還沒填${PAYS[o['付款方式']].cvs ? '寄件代碼' : '黑貓單號'}，不能標記${b.status}`);
   }
   const row = await DB.prepare('UPDATE farm_orders SET "狀態" = ?2, "更新時間" = ?3, ' +
     // 收到匯款(待付款／待對帳 → 待出貨／待取貨)記下對帳時間；改回去就清掉
-    `"對帳時間" = CASE WHEN ?2 IN ('待付款','待對帳') THEN NULL WHEN "付款方式" IN ('transfer','pickup_transfer') AND "狀態" IN ('待付款','待對帳') AND ?2 IN ('待出貨','待取貨') THEN ?3 ELSE "對帳時間" END ` +
+    `"對帳時間" = CASE WHEN ?2 IN ('待付款','待對帳') THEN NULL WHEN "付款方式" IN ('transfer','pickup_transfer','cvs_transfer') AND "狀態" IN ('待付款','待對帳') AND ?2 IN ('待出貨','待取貨') THEN ?3 ELSE "對帳時間" END ` +
     'WHERE id = ?1 AND "狀態" = ?4 AND "狀態" <> ?2 RETURNING *')
     .bind(Number(b.id), b.status, tw(), String(b.from || '')).first();
   if (!row) {
@@ -379,17 +391,20 @@ async function setStatus(DB, b, mail) {
 
 // 空白 = 清掉單號
 async function setTrack(DB, b, waitUntil) {
-  const no = String(b.track || '').replace(/[\s-]/g, '');
-  if (no && !/^\d{10,12}$/.test(no)) return fail('黑貓託運單號是 10～12 位數字，請再確認一次');
+  const no = String(b.track || '').replace(/[\s-]/g, '').toUpperCase();
+  const o = await DB.prepare('SELECT * FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
+  if (!o) return fail('找不到這張訂單');
+  const cvs = PAYS[o['付款方式']].cvs;
+  if (no && cvs && !/^[A-Z0-9]{8,16}$/.test(no)) return fail('寄件代碼是 8～16 位英文或數字，請再確認一次');
+  if (no && !cvs && !/^\d{10,12}$/.test(no)) return fail('黑貓託運單號是 10～12 位數字，請再確認一次');
   if (!no) {
-    const o = await DB.prepare('SELECT * FROM farm_orders WHERE id = ?1').bind(Number(b.id)).first();
-    if (o && PAYS[o['付款方式']].home && NEED_TRACK.includes(o['狀態'])) return fail('這張已經出貨，單號不能清空；要清空請先把狀態改回待出貨');
+    if (shipOf(PAYS[o['付款方式']]) !== 'pickup' && NEED_TRACK.includes(o['狀態'])) return fail('這張已經出貨，單號不能清空；要清空請先把狀態改回待出貨');
   }
   const row = await DB.prepare('UPDATE farm_orders SET "託運單號" = ?2, "物流狀態" = NULL, "物流時間" = NULL, "物流查詢時間" = NULL, "更新時間" = ?3 WHERE id = ?1 RETURNING *')
     .bind(Number(b.id), no || null, tw()).first();
   if (!row) return fail('找不到這張訂單');
   let now = row;
-  if (no) {                         // 馬上去黑貓查一次，最多等 4 秒
+  if (no && !cvs) {                 // 馬上去黑貓查一次，最多等 4 秒
     const job = refreshTrace(DB, 0, 'id = ?3', [row.id]);
     waitUntil(job);
     now = (await Promise.race([job, new Promise(ok => setTimeout(ok, 4000, []))]))[0] || row;
@@ -416,14 +431,16 @@ async function remove(DB, b) {
 /* ---------- 寄信 ----------
  * 信裡不放客人自己填的姓名、備註：任何人都能在下單頁填別人的信箱，不能讓人拿來夾帶文字寄給第三者。
  */
+const CVS_TRACK = { '7-11': 'https://eservice.7-11.com.tw/e-tracking/search.aspx', '全家': 'https://fmec.famiport.com.tw/FP_Entrance/QueryBox' };
 const MAILS = {
   created: ['訂單已收到', r => ({
     transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就會安排出貨。',
     cod: '謝謝你的訂購！我們會儘快安排出貨，收到貨時再付款。',
+    cvs_transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就會寄到你指定的超商門市。',
     pickup: '謝謝你的訂購！取貨時現場付款就可以。' + PICKUP,
     pickup_transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就可以取貨。' + PICKUP,
   }[r['付款方式']])],
-  shipped: ['商品已寄出', () => '你訂購的商品已經由黑貓宅配寄出，請留意配送電話。收到後請儘快冷藏，若有損壞或短少，請拍照儘快聯絡我們。'],
+  shipped: ['商品已寄出', r => PAYS[r['付款方式']].cvs ? '你訂購的商品已經寄往你指定的超商門市。到店後超商會傳簡訊通知，請帶身分證件去領取，取貨時不用再付款。' : '你訂購的商品已經由黑貓宅配寄出，請留意配送電話。收到後請儘快冷藏，若有損壞或短少，請拍照儘快聯絡我們。'],
   cancelled: ['訂單已取消', () => '這張訂單已經取消。'],
   refunding: ['訂單已取消，將為你退款', () => '這張訂單已經取消，我們會與你聯絡退款。'],
   refunded: ['退款完成', () => '這張訂單的款項已經退回，請確認帳戶。'],
@@ -434,22 +451,23 @@ async function sendMail(env, r, event) {
   const link = `${SHOP_PAGE}?no=${r['訂單編號']}#order`;
   const items = JSON.parse(r['品項']);
   const track = event === 'shipped' && r['託運單號'];
-  const trackUrl = `https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${track}&ReturnUrl=Trace.aspx`;
+  const cvs = cvsOf(r), trackName = cvs ? `${cvs} 寄件代碼` : '黑貓託運單號';
+  const trackUrl = CVS_TRACK[cvs] || `https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${track}&ReturnUrl=Trace.aspx`;
   const bank = event === 'created' && PAYS[r['付款方式']].atm
     ? [['銀行', `${BANK.bank}（${BANK.code}）`], ['帳號', BANK.account], ['戶名', BANK.holder], ['金額', money(r['總額'])]] : [];
-  const feeName = items.every(i => i.sku.startsWith('HH-POP')) ? '常溫運費' : '冷藏運費';
+  const feeName = cvs ? '超商運費' : items.every(i => i.sku.startsWith('HH-POP')) ? '常溫運費' : '冷藏運費';
   const row = (a, b, st = '') => `<tr><td style="padding:5px 16px 5px 0;${st}">${a}</td><td style="padding:5px 0;text-align:right;${st}">${b}</td></tr>`;
   const html = `<div style="max-width:520px;margin:0 auto;padding:28px 24px;background:#f3f0e8;color:#4d4a55;font:16px/1.8 'Noto Sans TC','Microsoft JhengHei',sans-serif">
 <p style="margin:0;color:#706793;font-weight:bold">HIHI 農場</p>
 <h1 style="margin:4px 0 12px;font-size:24px;color:#3a3550">${title}</h1>
 <p style="margin:0 0 12px">訂單編號 <b style="color:#40385f;font-size:19px">${r['訂單編號']}</b></p>
 <p style="margin:0 0 16px">${say(r)}</p>
-${track ? `<p style="margin:0 0 16px">黑貓託運單號 <b>${track}</b>　<a href="${trackUrl}" style="color:#706793">查配送進度</a></p>` : ''}
+${track ? `<p style="margin:0 0 16px">${trackName} <b>${track}</b>　<a href="${trackUrl}" style="color:#706793">查配送進度</a></p>` : ''}
 ${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;background:#fff;border-radius:12px">${bank.map(x => row(x[0], `<b>${x[1]}</b>`)).join('')}</table>` : ''}
-<table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${Number(r['運費']) ? row(feeName, money(Number(r['運費']))) : ''}${row(`總金額（${PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨'}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
+<table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${Number(r['運費']) ? row(feeName, money(Number(r['運費']))) : ''}${row(`總金額（${shipNameOf(r)}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
 <p style="margin:22px 0"><a href="${link}" style="display:inline-block;padding:11px 26px;background:#605980;color:#fff;border-radius:99px;text-decoration:none">查看訂單</a></p>
 <p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是你訂購的嗎？請忽略這封信。</p></div>`;
-  const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...(track ? [`黑貓託運單號 ${track}`, `查配送進度：${trackUrl}`] : []), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), ...(Number(r['運費']) ? [`${feeName} ${money(Number(r['運費']))}`] : []), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
+  const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...(track ? [`${trackName} ${track}`, `查配送進度：${trackUrl}`] : []), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), ...(Number(r['運費']) ? [`${feeName} ${money(Number(r['運費']))}`] : []), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
   const res = await fetch(env.FARM_MAIL_URL, {
     method: 'POST', body: JSON.stringify({ key: env.FARM_MAIL_KEY, to: r['信箱'], subject: `【HIHI 農場】${title} ${r['訂單編號']}`, html, plain }),
   });
