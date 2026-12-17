@@ -223,7 +223,7 @@
 
   /* 平台大按鈕 */
   .plat-grid {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px;
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px;   /* 10 個平台:電腦一排 5 個,窄螢幕一排 2 個 */
   }
   .tab.plat {
     display: flex; align-items: center; gap: 12px;
@@ -247,7 +247,8 @@
     border-radius: 10px; background: #fff; padding: 3px;
   }
   .plat-name { font-size: 17px; font-weight: 700; letter-spacing: 0.02em; }
-  @media (max-width: 700px) { .plat-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 900px) { .plat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 480px) { .tab.plat { padding: 12px 10px; gap: 9px; } .plat-name { font-size: 15px; white-space: nowrap; } }
   /* 共用工具:3 個按鈕,跟上面平台按鈕同一組 3 欄格線,左右剛好對齊上面的寬度 */
   .tool-tabs {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px;
