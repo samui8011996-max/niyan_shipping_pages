@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS farm_orders (
   "品項" TEXT NOT NULL,
   "總額" INTEGER NOT NULL,     -- 標價都已含運費,沒有另外的運費欄
   "後五碼" TEXT,
+  "託運單號" TEXT,              -- 黑貓,出貨幫手填,客人查訂單看得到
   "狀態" TEXT NOT NULL,        -- 待付款 待對帳 待出貨 待取貨 待退款 已出貨 已取貨 已取消
   "建立時間" TEXT NOT NULL,
   "更新時間" TEXT NOT NULL

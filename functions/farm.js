@@ -8,7 +8,7 @@
  *   paid    同上 → 回報匯款帳號後五碼
  *   cancel  同上 → 取消訂單；只要出貨幫手還沒按出貨／取貨都可以。轉帳單已付款的會變「待退款」
  * 自己人用(要密碼，跟遊戲名單同一把 LEADS_KEY)：
- *   list / status / delete
+ *   list / status / track(填黑貓託運單號) / delete
  *
  * 訂單有客人姓名電話地址，沒設 LEADS_KEY 時 list 一律拒絕，不會變成公開。
  * 寄信：下單、出貨、取消、退款會寄信給客人。透過農場 Gmail 的 Apps Script 寄，
@@ -82,12 +82,13 @@ export async function onRequestPost({ request, env, waitUntil }) {
       case 'lookup': return await lookup(env.DB, body);
       case 'paid': return await paid(env.DB, body);
       case 'cancel': return await cancel(env.DB, body, mail);
-      case 'list': case 'status': case 'delete': {
+      case 'list': case 'status': case 'track': case 'delete': {
         const want = String(env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 LEADS_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
         if (body.action === 'list') return await list(env.DB, body);
         if (body.action === 'status') return await setStatus(env.DB, body, mail);
+        if (body.action === 'track') return await setTrack(env.DB, body);
         return await remove(env.DB, body);
       }
       default: return fail('沒有這個功能');
@@ -108,6 +109,9 @@ async function ensureTable(DB) {
     '"品項" TEXT NOT NULL, "總額" INTEGER NOT NULL, ' +
     '"後五碼" TEXT, "狀態" TEXT NOT NULL, "建立時間" TEXT NOT NULL, "更新時間" TEXT NOT NULL)'
   ).run();
+  // 2026-12-17 加託運單號：既有的表補欄位，已經有了會報 duplicate column，略過
+  try { await DB.prepare('ALTER TABLE farm_orders ADD COLUMN "託運單號" TEXT').run(); }
+  catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
   await DB.prepare('CREATE INDEX IF NOT EXISTS farm_orders_phone ON farm_orders ("電話", "建立時間")').run();
   tableReady = true;
 }
@@ -123,7 +127,7 @@ const publicOrder = r => ({
   no: r['訂單編號'], pay: r['付款方式'], payName: PAYS[r['付款方式']].name, atm: !!PAYS[r['付款方式']].atm,
   ship: PAYS[r['付款方式']].home ? 'home' : 'pickup', shipName: PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨', status: r['狀態'],
   items: JSON.parse(r['品項']), total: r['總額'],
-  last5: r['後五碼'] || '', time: r['建立時間'],
+  last5: r['後五碼'] || '', track: r['託運單號'] || '', time: r['建立時間'],
   bank: PAYS[r['付款方式']].atm && ['待付款', '待對帳'].includes(r['狀態']) ? BANK : null,
   canCancel: CAN_CANCEL.includes(r['狀態']),
 });
@@ -237,6 +241,15 @@ async function setStatus(DB, b, mail) {
   return json({ ok: true, mailed: event ? mail(row, event) : false });
 }
 
+// 空白 = 清掉單號
+async function setTrack(DB, b) {
+  const no = String(b.track || '').replace(/[\s-]/g, '');
+  if (no && !/^\d{10,12}$/.test(no)) return fail('黑貓託運單號是 10～12 位數字，請再確認一次');
+  const row = await DB.prepare('UPDATE farm_orders SET "託運單號" = ?2, "更新時間" = ?3 WHERE id = ?1 RETURNING *')
+    .bind(Number(b.id), no || null, tw()).first();
+  return row ? json({ ok: true, track: no }) : fail('找不到這張訂單');
+}
+
 async function remove(DB, b) {
   const rs = await DB.prepare('DELETE FROM farm_orders WHERE id = ?1').bind(Number(b.id)).run();
   return rs.meta.changes ? json({ ok: true }) : fail('找不到這張訂單');
@@ -262,6 +275,8 @@ async function sendMail(env, r, event) {
   const [title, say] = MAILS[event], money = n => '$' + n.toLocaleString('en-US');
   const link = `${SHOP_PAGE}?no=${r['訂單編號']}#order`;
   const items = JSON.parse(r['品項']);
+  const track = event === 'shipped' && r['託運單號'];
+  const trackUrl = `https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${track}&ReturnUrl=Trace.aspx`;
   const bank = event === 'created' && PAYS[r['付款方式']].atm
     ? [['銀行', `${BANK.bank}（${BANK.code}）`], ['帳號', BANK.account], ['戶名', BANK.holder], ['金額', money(r['總額'])]] : [];
   const row = (a, b, st = '') => `<tr><td style="padding:5px 16px 5px 0;${st}">${a}</td><td style="padding:5px 0;text-align:right;${st}">${b}</td></tr>`;
@@ -270,11 +285,12 @@ async function sendMail(env, r, event) {
 <h1 style="margin:4px 0 12px;font-size:24px;color:#3a3550">${title}</h1>
 <p style="margin:0 0 12px">訂單編號 <b style="color:#40385f;font-size:19px">${r['訂單編號']}</b></p>
 <p style="margin:0 0 16px">${say(r)}</p>
+${track ? `<p style="margin:0 0 16px">黑貓託運單號 <b>${track}</b>　<a href="${trackUrl}" style="color:#706793">查配送進度</a></p>` : ''}
 ${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;background:#fff;border-radius:12px">${bank.map(x => row(x[0], `<b>${x[1]}</b>`)).join('')}</table>` : ''}
 <table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${row(`總金額（${PAYS[r['付款方式']].home ? '黑貓宅配' : '現場取貨'}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
 <p style="margin:22px 0"><a href="${link}" style="display:inline-block;padding:11px 26px;background:#605980;color:#fff;border-radius:99px;text-decoration:none">查看訂單</a></p>
 <p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是你訂購的嗎？請忽略這封信。</p></div>`;
-  const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
+  const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...(track ? [`黑貓託運單號 ${track}`, `查配送進度：${trackUrl}`] : []), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
   const res = await fetch(env.FARM_MAIL_URL, {
     method: 'POST', body: JSON.stringify({ key: env.FARM_MAIL_KEY, to: r['信箱'], subject: `【HIHI 農場】${title} ${r['訂單編號']}`, html, plain }),
   });
