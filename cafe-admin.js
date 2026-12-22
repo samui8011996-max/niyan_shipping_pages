@@ -107,7 +107,7 @@ function cafeDing(fresh) {
 function cafeSwitch(s) { cafeSub = s; renderCafe(); }
 
 function renderCafe() {
-  const pills = [["orders", "出單"], ["cakes", "今日蛋糕"], ["items", "商品管理"], ["qr", "桌號 QR"], ["log", "營業紀錄"]];
+  const pills = [["orders", "出單"], ["cakes", "今日供應"], ["items", "商品管理"], ["qr", "桌號 QR"], ["log", "營業紀錄"]];
   const openShop = cafe ? cafe.orders.filter(o => o.kind !== "pre" && !CAFE_DONE.includes(o.status)).length : 0;
   const waitPre = cafe ? cafe.orders.filter(o => o.kind === "pre" && o.status === "待確認").length : 0;
   document.getElementById("cafePills").innerHTML = pills.map(([id, name]) => {
@@ -212,24 +212,33 @@ async function cafeAskNotify() {
   alert(p === "granted" ? "已開啟,這個分頁開著時有新單會跳通知" : "瀏覽器沒有允許通知");
 }
 
-// ----- 今日蛋糕 -----
+// ----- 今日供應(蛋糕、披薩、飲品) -----
 // 預設全部都有,沒有的點一下關掉;設定一直保留,隔天不會自動重置(使用者 2026-12-22 要求)
+const CAFE_SUPPLY = ["cake", "pizza", "drink"];
+const cafeSupplyItems = () => cafe.items.filter(i => CAFE_SUPPLY.includes(i.cat) && i.on && i.price != null);
 function cafeCakesHtml() {
   const t = cafe.today;
-  const cakes = cafe.items.filter(i => i.cat === "cake" && i.on && i.price != null);
-  const state = !t.ids.length ? "目前設定為<b>沒有蛋糕</b>" : `目前有 <b>${t.ids.length}</b> 款${t.sold.length ? `,售完 ${t.sold.length} 款` : ""}`;
-  return `<p class="cafe-tip">點一下蛋糕 = 有／沒有;有的再按「售完」。<b>改了馬上生效</b>。設定會一直保留,隔天不會自動變,要改請手動調。</p>
-    <div class="cafe-bar"><span>${state}</span>
-      <button class="btn btn-secondary" onclick="cafeSaveToday([],[])">全部都有</button>
-      <button class="btn btn-secondary" onclick="cafeSaveToday(${JSON.stringify(cakes.map(i => i.id))},[])">全部沒有</button></div>
-    <div class="cafe-cakes">${cakes.map(i => {
-      const on = t.ids.includes(i.id), sold = t.sold.includes(i.id);
-      return `<div class="cafe-cake${on ? " on" : ""}${sold ? " sold" : ""}">
-        <button type="button" class="pick" onclick="cafeToggleCake(${i.id})"><img src="${cafeEsc(cafePhoto(i.photo))}" alt="" loading="lazy"><span class="nm">${cafeEsc(i.name)}</span><span class="mk">${on ? (sold ? "售完" : "✓ 有") : "沒有"}</span></button>
-        ${on ? `<button type="button" class="btn btn-secondary sold-btn" onclick="cafeToggleSold(${i.id})">${sold ? "取消售完" : "售完"}</button>` : ""}
-      </div>`;
-    }).join("")}</div>
-    <p class="cafe-tip">沒在清單上的蛋糕(新口味)請到「商品管理」新增,分類選「蛋糕」,上架後預設就是有。</p>`;
+  const all = cafeSupplyItems();
+  const card = i => {
+    const on = t.ids.includes(i.id), sold = t.sold.includes(i.id);
+    return `<div class="cafe-cake${on ? " on" : ""}${sold ? " sold" : ""}">
+      <button type="button" class="pick" onclick="cafeToggleCake(${i.id})"><img src="${cafeEsc(cafePhoto(i.photo))}" alt="" loading="lazy"><span class="nm">${cafeEsc(i.name)}</span><span class="mk">${on ? (sold ? "售完" : "✓ 有") : "沒有"}</span></button>
+      ${on ? `<button type="button" class="btn btn-secondary sold-btn" onclick="cafeToggleSold(${i.id})">${sold ? "取消售完" : "售完"}</button>` : ""}
+    </div>`;
+  };
+  return `<p class="cafe-tip">點一下 = 有／沒有;有的再按「售完」。<b>改了馬上生效</b>。設定會一直保留,隔天不會自動變,要改請手動調。(只管店內點餐,預訂不受影響)</p>
+    ${CAFE_SUPPLY.map(cat => {
+      const list = all.filter(i => i.cat === cat);
+      if (!list.length) return "";
+      const ids = list.map(i => i.id), offNow = ids.filter(id => t.off.includes(id));
+      const n = ids.filter(id => t.ids.includes(id)).length;
+      return `<h3 class="cafe-h">${CAFE_CAT_NAME[cat]} <small>有 ${n}／${ids.length} 款${t.sold.some(id => ids.includes(id)) ? `,售完 ${t.sold.filter(id => ids.includes(id)).length}` : ""}</small></h3>
+        <div class="cafe-bar">
+          <button class="btn btn-secondary" onclick="cafeSaveToday(${JSON.stringify(t.off.filter(id => !ids.includes(id)))},${JSON.stringify(t.sold.filter(id => !ids.includes(id)))})">${CAFE_CAT_NAME[cat]}全部都有</button>
+          <button class="btn btn-secondary" onclick="cafeSaveToday(${JSON.stringify([...new Set([...t.off, ...ids])])},${JSON.stringify(t.sold.filter(id => !ids.includes(id)))})">${CAFE_CAT_NAME[cat]}全部沒有</button></div>
+        <div class="cafe-cakes">${list.map(card).join("")}</div>`;
+    }).join("")}
+    <p class="cafe-tip">清單上沒有的新品請到「商品管理」新增,上架後預設就是有。</p>`;
 }
 function cafeToggleCake(id) {
   const t = cafe.today;
@@ -242,11 +251,11 @@ function cafeToggleSold(id) {
 }
 async function cafeSaveToday(off, sold) {
   const before = cafe.today;
-  const all = cafe.items.filter(i => i.cat === "cake" && i.on && i.price != null).map(i => i.id);
+  const all = cafeSupplyItems().map(i => i.id);
   const ids = all.filter(id => !off.includes(id));
   cafe.today = { ...before, off, ids, sold: sold.filter(id => ids.includes(id)) };
   renderCafe();
-  try { cafe.today = (await cafeCall({ action: "today", off, sold })).today; setStatus("cafeStatus", "success", "✓ 蛋糕供應已更新"); }
+  try { cafe.today = (await cafeCall({ action: "today", off, sold })).today; setStatus("cafeStatus", "success", "✓ 供應已更新"); }
   catch (e) { cafe.today = before; setStatus("cafeStatus", "error", "✗ " + e.message); }
   renderCafe();
 }

@@ -29,6 +29,7 @@ const SLOT_MIN = 30;       // 取貨時段每 30 分鐘一格
 const MAX_QTY = 20, MAX_LINES = 30;
 
 const CATS = ['cake', 'gift', 'pizza', 'drink'];
+const SUPPLY = ['cake', 'pizza', 'drink'];   // 店內供應可以在後台切 有／沒有／售完 的分類(禮盒只能預訂,不管)
 const WHERES = ['both', 'shop', 'pre'];   // both = 店內和預訂都可以、shop = 只在店內(內用／現場外帶)、pre = 只能預訂
 const KINDS = { dine: '內用', take: '外帶', pre: '預訂' };
 const FLOW = {
@@ -153,12 +154,12 @@ const itemOf = r => ({
   sizes: JSON.parse(r['規格'] || '[]'), opts: JSON.parse(r['選項'] || '[]'), sort: r['排序'], on: !!r['上架'], at: r['更新時間'],
 });
 
-// 蛋糕供應(2026-12-22 使用者改):預設上架的蛋糕「全部都有」,沒有的再關掉;設定一直保留,隔天不會自動重置,全部手動調。
+// 店內供應(2026-12-22 使用者改,同日加上飲品、披薩):預設上架的品項「全部都有」,沒有的再關掉;設定一直保留,隔天不會自動重置,全部手動調。
 // 存的是「關掉的」off 和「售完的」sold,所以新增的蛋糕上架後預設就是有。舊的「今日蛋糕」設定不再使用
 async function getToday(DB) {
   const [r, cakes] = await Promise.all([
     DB.prepare('SELECT "內容" AS v FROM cafe_settings WHERE "名稱" = \'蛋糕供應\'').first(),
-    DB.prepare('SELECT id FROM cafe_items WHERE "分類" = \'cake\' AND "上架" = 1 AND "價格" IS NOT NULL').all(),
+    DB.prepare(`SELECT id FROM cafe_items WHERE "分類" IN (${SUPPLY.map(c => `'${c}'`).join(',')}) AND "上架" = 1 AND "價格" IS NOT NULL`).all(),
   ]);
   const v = r ? JSON.parse(r.v) : {};
   const off = v.off || [], sold = v.sold || [];
@@ -230,8 +231,8 @@ async function create(DB, b, ip) {
     if (!it || !it.on || it.price == null) return fail(`「${it ? it.name : '這個品項'}」目前沒有供應，請重新整理再點一次`);
     if (shopNow && it.where === 'pre') return fail(`「${it.name}」要事先預訂喔`);
     if (!shopNow && it.where === 'shop') return fail(`「${it.name}」只能在店內點`);
-    if (shopNow && it.cat === 'cake') {
-      if (!t.ids.includes(it.id)) return fail(`今天沒有「${it.name}」，請重新整理看今天的蛋糕`);
+    if (shopNow && SUPPLY.includes(it.cat)) {
+      if (!t.ids.includes(it.id)) return fail(`今天沒有「${it.name}」，請重新整理看最新菜單`);
       if (t.sold.includes(it.id)) return fail(`「${it.name}」今天賣完了`);
     }
     const qty = Math.floor(Number(l.qty));
