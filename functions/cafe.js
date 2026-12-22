@@ -1,8 +1,8 @@
 // ===================================================================
 // 隱倉咖啡 線上點餐(2026-12-22)
 // 前台:HIHI 農場網站 cafe.html(掃桌上 QR 內用、外帶、事先預訂取貨)
-// 後台:出貨幫手「隱倉咖啡」分頁(cafe-admin.js)—— 今日蛋糕、商品管理、出單畫面
-// 資料在 D1:cafe_items 商品、cafe_orders 訂單、cafe_photos 後台上傳的照片、cafe_settings 今日蛋糕
+// 後台:yincang.html(cafe-admin.js)—— 今日蛋糕、商品管理、出單畫面
+// 資料在 D1:cafe_items 商品、cafe_orders 訂單、cafe_photos 後台上傳的照片、cafe_settings 蛋糕供應
 // 付款一律到櫃台(內用／外帶先結帳、預訂取貨時付),所以這裡不碰金流。
 // 後台密碼沿用農場訂單的 FARM_KEY(沒設就用 LEADS_KEY)。
 // ===================================================================
@@ -153,12 +153,17 @@ const itemOf = r => ({
   sizes: JSON.parse(r['規格'] || '[]'), opts: JSON.parse(r['選項'] || '[]'), sort: r['排序'], on: !!r['上架'], at: r['更新時間'],
 });
 
-// 今日蛋糕:{ date, ids, sold }。date 不是今天 = 今天還沒設定,前台顯示「請看櫃台展示櫃」
+// 蛋糕供應(2026-12-22 使用者改):預設上架的蛋糕「全部都有」,沒有的再關掉;設定一直保留,隔天不會自動重置,全部手動調。
+// 存的是「關掉的」off 和「售完的」sold,所以新增的蛋糕上架後預設就是有。舊的「今日蛋糕」設定不再使用
 async function getToday(DB) {
-  const r = await DB.prepare('SELECT "內容" AS v FROM cafe_settings WHERE "名稱" = \'今日蛋糕\'').first();
-  const v = r ? JSON.parse(r.v) : null;
-  if (!v || v.date !== today()) return { date: today(), set: false, ids: [], sold: [] };
-  return { date: v.date, set: true, ids: v.ids || [], sold: v.sold || [] };
+  const [r, cakes] = await Promise.all([
+    DB.prepare('SELECT "內容" AS v FROM cafe_settings WHERE "名稱" = \'蛋糕供應\'').first(),
+    DB.prepare('SELECT id FROM cafe_items WHERE "分類" = \'cake\' AND "上架" = 1 AND "價格" IS NOT NULL').all(),
+  ]);
+  const v = r ? JSON.parse(r.v) : {};
+  const off = v.off || [], sold = v.sold || [];
+  const ids = (cakes.results || []).map(c => c.id).filter(id => !off.includes(id));
+  return { set: true, ids, off, sold: sold.filter(id => ids.includes(id)) };
 }
 
 // ---------- 前台 ----------
@@ -290,9 +295,7 @@ async function admin(DB) {
     DB.prepare('SELECT * FROM cafe_orders WHERE "建立時間" >= ?1 OR ("類型" = \'pre\' AND ("取貨時間" >= ?1 OR "狀態" NOT IN (\'已取貨\', \'已取消\'))) ORDER BY id DESC LIMIT 400').bind(today()).all(),
     DB.prepare('SELECT MAX(id) AS id FROM cafe_orders').first(),
   ]);
-  // lastCakes = 上次設定的今日蛋糕(不管是哪天),後台「沿用上次」用
-  const raw = await DB.prepare('SELECT "內容" AS v FROM cafe_settings WHERE "名稱" = \'今日蛋糕\'').first();
-  return json({ ok: true, items: (items.results || []).map(itemOf), orders: (orders.results || []).map(orderOf), today: await getToday(DB), lastCakes: raw ? JSON.parse(raw.v) : null, last: last.id || 0, flow: FLOW, now: tw() });
+  return json({ ok: true, items: (items.results || []).map(itemOf), orders: (orders.results || []).map(orderOf), today: await getToday(DB), last: last.id || 0, flow: FLOW, now: tw() });
 }
 
 // 平板每幾秒問一次:有沒有新單。只讀一列,幾乎不花額度
@@ -321,11 +324,10 @@ async function setStatus(DB, b) {
 }
 
 async function setToday(DB, b) {
-  const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Boolean).slice(0, 100);
-  const sold = (Array.isArray(b.sold) ? b.sold : []).map(Number).filter(id => ids.includes(id));
-  const v = { date: today(), ids, sold };
-  await DB.prepare('INSERT INTO cafe_settings ("名稱", "內容") VALUES (\'今日蛋糕\', ?) ON CONFLICT("名稱") DO UPDATE SET "內容" = excluded."內容"').bind(JSON.stringify(v)).run();
-  return json({ ok: true, today: { ...v, set: true } });
+  const nums = a => (Array.isArray(a) ? a : []).map(Number).filter(Boolean).slice(0, 200);
+  const v = { off: nums(b.off), sold: nums(b.sold) };
+  await DB.prepare('INSERT INTO cafe_settings ("名稱", "內容") VALUES (\'蛋糕供應\', ?) ON CONFLICT("名稱") DO UPDATE SET "內容" = excluded."內容"').bind(JSON.stringify(v)).run();
+  return json({ ok: true, today: await getToday(DB) });
 }
 
 function cleanItem(b) {

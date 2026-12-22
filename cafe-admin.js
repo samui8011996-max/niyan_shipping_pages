@@ -213,38 +213,40 @@ async function cafeAskNotify() {
 }
 
 // ----- 今日蛋糕 -----
+// 預設全部都有,沒有的點一下關掉;設定一直保留,隔天不會自動重置(使用者 2026-12-22 要求)
 function cafeCakesHtml() {
   const t = cafe.today;
-  const cakes = cafe.items.filter(i => i.cat === "cake" && i.on);
-  const last = cafe.lastCakes && cafe.lastCakes.date !== t.date ? cafe.lastCakes : null;
-  const state = !t.set ? `<b class="warn">今天還沒設定</b>,客人那邊顯示「今日蛋糕準備中,請看櫃台」` : !t.ids.length ? "今天設定為<b>沒有蛋糕</b>" : `今天有 <b>${t.ids.length}</b> 款,售完 ${t.sold.length} 款`;
-  return `<p class="cafe-tip">點一下蛋糕 = 今天有／沒有;已經在架上的,再按「售完」。<b>改了馬上生效</b>,客人重新整理就看得到。</p>
+  const cakes = cafe.items.filter(i => i.cat === "cake" && i.on && i.price != null);
+  const state = !t.ids.length ? "目前設定為<b>沒有蛋糕</b>" : `目前有 <b>${t.ids.length}</b> 款${t.sold.length ? `,售完 ${t.sold.length} 款` : ""}`;
+  return `<p class="cafe-tip">點一下蛋糕 = 有／沒有;有的再按「售完」。<b>改了馬上生效</b>。設定會一直保留,隔天不會自動變,要改請手動調。</p>
     <div class="cafe-bar"><span>${state}</span>
-      ${last ? `<button class="btn btn-secondary" onclick="cafeSaveToday(${JSON.stringify(last.ids)},[])">沿用上次(${last.date.slice(5)},${last.ids.length} 款)</button>` : ""}
-      <button class="btn btn-secondary" onclick="cafeSaveToday([],[])">今天沒有蛋糕</button></div>
+      <button class="btn btn-secondary" onclick="cafeSaveToday([],[])">全部都有</button>
+      <button class="btn btn-secondary" onclick="cafeSaveToday(${JSON.stringify(cakes.map(i => i.id))},[])">全部沒有</button></div>
     <div class="cafe-cakes">${cakes.map(i => {
       const on = t.ids.includes(i.id), sold = t.sold.includes(i.id);
       return `<div class="cafe-cake${on ? " on" : ""}${sold ? " sold" : ""}">
-        <button type="button" class="pick" onclick="cafeToggleCake(${i.id})"><img src="${cafeEsc(cafePhoto(i.photo))}" alt="" loading="lazy"><span class="nm">${cafeEsc(i.name)}</span><span class="mk">${on ? (sold ? "售完" : "✓ 今天有") : "沒有"}</span></button>
+        <button type="button" class="pick" onclick="cafeToggleCake(${i.id})"><img src="${cafeEsc(cafePhoto(i.photo))}" alt="" loading="lazy"><span class="nm">${cafeEsc(i.name)}</span><span class="mk">${on ? (sold ? "售完" : "✓ 有") : "沒有"}</span></button>
         ${on ? `<button type="button" class="btn btn-secondary sold-btn" onclick="cafeToggleSold(${i.id})">${sold ? "取消售完" : "售完"}</button>` : ""}
       </div>`;
     }).join("")}</div>
-    <p class="cafe-tip">沒在清單上的蛋糕(新口味)請到「商品管理」新增,分類選「蛋糕」。</p>`;
+    <p class="cafe-tip">沒在清單上的蛋糕(新口味)請到「商品管理」新增,分類選「蛋糕」,上架後預設就是有。</p>`;
 }
 function cafeToggleCake(id) {
   const t = cafe.today;
-  const ids = t.ids.includes(id) ? t.ids.filter(x => x !== id) : [...t.ids, id];
-  cafeSaveToday(ids, t.sold.filter(x => ids.includes(x)));
+  const off = t.off.includes(id) ? t.off.filter(x => x !== id) : [...t.off, id];
+  cafeSaveToday(off, t.sold.filter(x => x !== id || !off.includes(id)));
 }
 function cafeToggleSold(id) {
   const t = cafe.today;
-  cafeSaveToday(t.ids, t.sold.includes(id) ? t.sold.filter(x => x !== id) : [...t.sold, id]);
+  cafeSaveToday(t.off, t.sold.includes(id) ? t.sold.filter(x => x !== id) : [...t.sold, id]);
 }
-async function cafeSaveToday(ids, sold) {
+async function cafeSaveToday(off, sold) {
   const before = cafe.today;
-  cafe.today = { ...before, set: true, ids, sold };
+  const all = cafe.items.filter(i => i.cat === "cake" && i.on && i.price != null).map(i => i.id);
+  const ids = all.filter(id => !off.includes(id));
+  cafe.today = { ...before, off, ids, sold: sold.filter(id => ids.includes(id)) };
   renderCafe();
-  try { cafe.today = (await cafeCall({ action: "today", ids, sold })).today; setStatus("cafeStatus", "success", "✓ 今日蛋糕已更新"); }
+  try { cafe.today = (await cafeCall({ action: "today", off, sold })).today; setStatus("cafeStatus", "success", "✓ 蛋糕供應已更新"); }
   catch (e) { cafe.today = before; setStatus("cafeStatus", "error", "✗ " + e.message); }
   renderCafe();
 }
