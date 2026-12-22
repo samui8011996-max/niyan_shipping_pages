@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>隱倉咖啡 後台</title>
+<link rel="icon" type="image/png" href="logos/yincang.png">
+<link rel="apple-touch-icon" href="logos/yincang.png">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<!-- 隱倉咖啡 後台(獨立一頁,不跟出貨幫手的平台排在一起;出貨幫手表頭有連結)。程式在 cafe-admin.js,後端 functions/cafe.js -->
+<style>
+  :root {
+    --bg: #f4f4f2; --bg-card: #fff; --bg-card-2: #fff; --bg-input: #ececea; --border: #d9d9d5;
+    --text: #111; --text-dim: #5c5c59; --text-mute: #9a9a96; --accent: #111; --on-accent: #fff;
+    --success: #2e7d32; --warn: #b26a00; --error: #c62828;
+    --cat-orange-bg: #fff1dc; --cat-orange-text: #7a4100; --cat-orange-num: #b85c00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: "Noto Sans TC", system-ui, sans-serif; font-size: 15px; line-height: 1.6; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 18px 20px 60px; }
+  .yc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 14px; }
+  .yc-head img { width: 44px; height: 44px; border-radius: 10px; }
+  .yc-head h1 { margin: 0; font-size: 22px; letter-spacing: .12em; }
+  .yc-head nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+  .yc-head nav a { color: var(--text-dim); text-decoration: none; }
+  .yc-head nav a:hover { color: var(--text); text-decoration: underline; }
+  .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
+  .farm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+  .btn { border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: all .15s; text-decoration: none; }
+  .btn:disabled { cursor: not-allowed; opacity: .4; }
+  .btn-secondary { background: #fff; color: var(--text); border: 1px solid var(--border); padding: 10px 16px; }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--text); }
+  .btn-primary { background: #111; color: #fff; padding: 12px 22px; font-size: 15px; font-weight: 700; }
+  .btn-primary:hover:not(:disabled) { background: #333; }
+  .fmt-pills { display: inline-flex; flex-wrap: wrap; background: var(--bg-input); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; }
+  .fmt-pill { background: none; border: 0; cursor: pointer; border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 14px; color: var(--text-dim); white-space: nowrap; }
+  .fmt-pill:hover { color: var(--text); }
+  .fmt-pill.active { background: #111; color: #fff; font-weight: 700; }
+  #tab-cafe .fmt-pills { margin: 0; }
+  .status { font-size: 13px; padding: 10px 14px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--text-mute); color: var(--text-dim); margin: 12px 0 0; font-family: "JetBrains Mono", monospace; min-height: 40px; display: flex; align-items: center; }
+  .status.success { border-left-color: var(--success); color: var(--success); }
+  .status.warn { border-left-color: var(--warn); color: var(--warn); }
+  .status.error { border-left-color: var(--error); color: var(--error); }
+  .status.loading { border-left-color: var(--accent); color: var(--accent); }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; margin-right: 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .cafe-order .kind { background: #111; color: #fff; }
+</style>
+<link rel="stylesheet" href="cafe-admin.css?v=1222b">
+</head>
+<body>
+<div class="wrap">
+  <header class="yc-head">
+    <img src="logos/yincang.png" alt="">
+    <h1>隱倉咖啡 後台</h1>
+    <nav>
+      <a href="https://hihifarmhoulong.com/cafe.html?m=take" target="_blank" rel="noopener">客人點餐頁 ↗</a>
+      <a href="./" target="_blank" rel="noopener">出貨幫手 ↗</a>
+    </nav>
+  </header>
+
+  <div id="tab-cafe" class="active">
+    <section class="card">
+      <div class="farm-bar">
+        <div id="cafePills" class="fmt-pills"></div>
+        <button class="btn btn-secondary" onclick="loadCafe(false)">↻ 重新整理</button>
+      </div>
+      <div id="cafeStatus" class="status">第一次要輸入密碼（跟農場訂單同一組）</div>
+      <div id="cafeBody"></div>
+    </section>
+    <dialog id="cafeEditDlg"><form onsubmit="cafeEditSubmit(event)"></form></dialog>
+  </div>
+  <div id="cafeKds" class="cafe-kds" hidden><div id="cafeKdsBody"></div></div>
+  <span id="cafeCount" style="display:none"></span>
+</div>
+<script src="ui-utils.js"></script>
+<script src="cafe-admin.js?v=1222b"></script>
+<script>loadCafe(false);</script>
+</body>
+</html>
