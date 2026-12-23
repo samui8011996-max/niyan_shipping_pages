@@ -24,18 +24,18 @@
  */
 import { bookingTable, bookings, dayText, days, book, findBookings, cancelBooking, offBooking, removeBooking } from './_farm-booking.js';
 
-// 宅配每張訂單加一次運費(使用者 2026-12-17)：有水果走黑貓冷藏 COLD_FEE；dry = 常溫商品，整張單都是 dry 收 DRY_FEE。short = 出貨時看的簡寫
+// 宅配每張訂單加一次運費(使用者 2026-12-17)：有藍莓走黑貓冷藏 COLD_FEE；dry = 常溫商品(2026-12-23 起番茄也是)，整張單都是 dry 收 DRY_FEE；cvs = 可超商取貨(只有爆薏仁)。short = 出貨時看的簡寫
 const PRODUCTS = {
-  'HH-TM-01': { name: '陽光小番茄 1 盒', short: '番茄1盒', price: 250 },
-  'HH-TM-02': { name: '陽光小番茄 2 盒', short: '番茄2盒', price: 400 },
-  'HH-TM-04': { name: '陽光小番茄 4 盒', short: '番茄4盒', price: 750 },
-  'HH-TM-20': { name: '陽光小番茄 20 盒（團購組）', short: '番茄20盒', price: 3000 },
+  'HH-TM-01': { name: '陽光小番茄 1 盒', short: '番茄1盒', price: 250, dry: true },
+  'HH-TM-02': { name: '陽光小番茄 2 盒', short: '番茄2盒', price: 400, dry: true },
+  'HH-TM-04': { name: '陽光小番茄 4 盒', short: '番茄4盒', price: 750, dry: true },
+  'HH-TM-20': { name: '陽光小番茄 20 盒（團購組）', short: '番茄20盒', price: 3000, dry: true },
   'HH-BB-01': { name: '台灣藍莓鮮果 125g', short: '藍莓1盒', price: 200 },
   'HH-BB-06': { name: '台灣藍莓鮮果 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓6盒', price: 1200 },
   'HH-BL-01': { name: '台灣藍莓大果 18mm 125g', short: '藍莓(大果)1盒', price: 240 },
   'HH-BL-06': { name: '台灣藍莓大果 18mm 禮盒組（125g × 6 盒）', short: '【禮盒】藍莓(大果)6盒', price: 1440 },
-  'HH-POP-02': { name: '藍莓爆薏仁 24g', short: '爆薏仁1包', price: 69, dry: true },   // HH-POP-01 是停賣的罐裝，舊訂單還會出現
-  'HH-POP-05': { name: '藍莓爆薏仁 24g × 5 包', short: '爆薏仁5包', price: 300, dry: true },
+  'HH-POP-02': { name: '藍莓爆薏仁 24g', short: '爆薏仁1包', price: 69, dry: true, cvs: true },   // HH-POP-01 是停賣的罐裝，舊訂單還會出現
+  'HH-POP-05': { name: '藍莓爆薏仁 24g × 5 包', short: '爆薏仁5包', price: 300, dry: true, cvs: true },
 };
 const COLD_FEE = 200, DRY_FEE = 80, CVS_FEE = 60;   // 黑貓冷藏／黑貓常溫／超商店到店，每張訂單一次。 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
@@ -231,7 +231,7 @@ async function create(DB, b, mail) {
   }
   const skus = Object.keys(qty);
   if (!skus.length) return fail('購物車是空的');
-  if (pay.cvs && skus.some(sku => !PRODUCTS[sku].dry)) return fail('不好意思，水果需要冷藏，沒辦法用超商取貨，麻煩您改選黑貓宅配或現場取貨');
+  if (pay.cvs && skus.some(sku => !PRODUCTS[sku].cvs)) return fail('不好意思，超商取貨只能寄爆薏仁，水果麻煩您改選黑貓宅配或現場取貨');
   const items = skus.map(sku => ({ sku, name: PRODUCTS[sku].name, short: PRODUCTS[sku].short, price: PRODUCTS[sku].price, qty: qty[sku] }));
   const fee = pay.cvs ? CVS_FEE : !pay.home ? 0 : skus.some(sku => !PRODUCTS[sku].dry) ? COLD_FEE : DRY_FEE;
   const total = items.reduce((s, i) => s + i.price * i.qty, 0) + fee;   // 貨到付款黑貓代收的也是這個含運費的總額
@@ -445,15 +445,15 @@ async function remove(DB, b) {
 const CVS_TRACK = { '7-11': 'https://eservice.7-11.com.tw/e-tracking/search.aspx', '全家': 'https://fmec.famiport.com.tw/FP_Entrance/QueryBox' };
 const MAILS = {
   created: ['訂單已收到', r => ({
-    transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就會安排出貨。',
-    cod: '謝謝你的訂購！我們會儘快安排出貨，收到貨時再付款。',
-    cvs_transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就會寄到你指定的超商門市。',
-    pickup: '謝謝你的訂購！取貨時現場付款就可以。' + PICKUP,
-    pickup_transfer: '謝謝你的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫你的帳號後五碼，對帳完成就可以取貨。' + PICKUP,
+    transfer: '謝謝您的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫您的帳號後五碼，對帳完成就會安排出貨。',
+    cod: '謝謝您的訂購！我們會儘快安排出貨，收到貨時再付款。',
+    cvs_transfer: '謝謝您的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫您的帳號後五碼，對帳完成就會寄到您指定的超商門市。',
+    pickup: '謝謝您的訂購！取貨時現場付款就可以。' + PICKUP,
+    pickup_transfer: '謝謝您的訂購！請匯款到下面的帳號，匯款後點「查看訂單」填寫您的帳號後五碼，對帳完成就可以取貨。' + PICKUP,
   }[r['付款方式']])],
-  shipped: ['商品已寄出', r => PAYS[r['付款方式']].cvs ? '你訂購的商品已經寄往你指定的超商門市。到店後超商會傳簡訊通知，請帶身分證件去領取，取貨時不用再付款。' : '你訂購的商品已經由黑貓宅配寄出，請留意配送電話。收到後請儘快冷藏，若有損壞或短少，請拍照儘快聯絡我們。'],
+  shipped: ['商品已寄出', r => PAYS[r['付款方式']].cvs ? '您訂購的商品已經寄往您指定的超商門市。到店後超商會傳簡訊通知，請帶身分證件去領取，取貨時不用再付款。' : '您訂購的商品已經由黑貓宅配寄出，請留意配送電話。收到後請儘快冷藏，若有損壞或短少，請拍照儘快聯絡我們。'],
   cancelled: ['訂單已取消', () => '這張訂單已經取消。'],
-  refunding: ['訂單已取消，將為你退款', () => '這張訂單已經取消，我們會與你聯絡退款。'],
+  refunding: ['訂單已取消，將為您退款', () => '這張訂單已經取消，我們會與您聯絡退款。'],
   refunded: ['退款完成', () => '這張訂單的款項已經退回，請確認帳戶。'],
 };
 
@@ -466,7 +466,7 @@ async function sendMail(env, r, event) {
   const trackUrl = CVS_TRACK[cvs] || `https://www.t-cat.com.tw/Inquire/TraceDetail.aspx?BillID=${track}&ReturnUrl=Trace.aspx`;
   const bank = event === 'created' && PAYS[r['付款方式']].atm
     ? [['銀行', `${BANK.bank}（${BANK.code}）`], ['帳號', BANK.account], ['戶名', BANK.holder], ['金額', money(r['總額'])]] : [];
-  const feeName = cvs ? '超商運費' : items.every(i => i.sku.startsWith('HH-POP')) ? '常溫運費' : '冷藏運費';
+  const feeName = cvs ? '超商運費' : Number(r['運費']) === COLD_FEE ? '冷藏運費' : '常溫運費';
   const row = (a, b, st = '') => `<tr><td style="padding:5px 16px 5px 0;${st}">${a}</td><td style="padding:5px 0;text-align:right;${st}">${b}</td></tr>`;
   const html = `<div style="max-width:520px;margin:0 auto;padding:28px 24px;background:#f3f0e8;color:#4d4a55;font:16px/1.8 'Noto Sans TC','Microsoft JhengHei',sans-serif">
 <p style="margin:0;color:#706793;font-weight:bold">HIHI 農場</p>
@@ -477,7 +477,7 @@ ${track ? `<p style="margin:0 0 16px">${trackName} <b>${track}</b>　<a href="${
 ${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;background:#fff;border-radius:12px">${bank.map(x => row(x[0], `<b>${x[1]}</b>`)).join('')}</table>` : ''}
 <table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${Number(r['運費']) ? row(feeName, money(Number(r['運費']))) : ''}${row(`總金額（${shipNameOf(r)}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
 <p style="margin:22px 0"><a href="${link}" style="display:inline-block;padding:11px 26px;background:#605980;color:#fff;border-radius:99px;text-decoration:none">查看訂單</a></p>
-<p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是你訂購的嗎？請忽略這封信。</p></div>`;
+<p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是您訂購的嗎？請忽略這封信。</p></div>`;
   const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...(track ? [`${trackName} ${track}`, `查配送進度：${trackUrl}`] : []), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), ...(Number(r['運費']) ? [`${feeName} ${money(Number(r['運費']))}`] : []), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
   const res = await fetch(env.FARM_MAIL_URL, {
     method: 'POST', body: JSON.stringify({ key: env.FARM_MAIL_KEY, to: r['信箱'], subject: `【HIHI 農場】${title} ${r['訂單編號']}`, html, plain }),

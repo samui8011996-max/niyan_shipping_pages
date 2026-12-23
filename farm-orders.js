@@ -426,7 +426,7 @@ async function downloadFarmBcat() {
     "_代收金額": o.pay === "cod" ? o.total : "",
     "_品名代碼": o.items.every(i => i.sku.startsWith("HH-POP")) ? 1 : 4,   // 1 一般食品、4 穀物蔬果
     "_品名說明": farmKinds(o),
-    "_溫層": o.items.every(i => i.sku.startsWith("HH-POP")) ? 1 : 2,   // 1 常溫、2 冷藏:有水果就走冷藏
+    "_溫層": o.fee === 200 || o.items.some(i => /^HH-B[BL]/.test(i.sku)) ? 2 : 1,   // 1 常溫、2 冷藏:有藍莓(或付了冷藏運費 200 的舊單)才走冷藏，番茄、爆薏仁常溫
     "_類別": null,
   }));
   const farText = far.length ? `;離島 ${far.length} 筆沒放進去:${far.map(o => o.no).join("、")}` : "";
