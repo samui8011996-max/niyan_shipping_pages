@@ -116,3 +116,52 @@ body.cafe-kds-on { overflow: hidden; }
 .kds-empty { font-size: 22px; color: #9a9a96; padding: 60px 0; text-align: center; grid-column: 1 / -1; }
 .cafe-kds .cafe-order .note { background: #fff1dc; color: #7a4100; }
 #cafeEditDlg { position: fixed; inset: 0; margin: auto; height: fit-content; max-height: 92vh; overflow: auto; box-sizing: border-box; }
+
+/* ---------- 手機版(2026-12-23) ---------- */
+@media (max-width: 640px) {
+  #tab-cafe .farm-bar { flex-wrap: nowrap; gap: 8px; }
+  #tab-cafe .fmt-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1; }
+  #tab-cafe .fmt-pills::-webkit-scrollbar { display: none; }
+  #tab-cafe .fmt-pill { padding: 7px 12px; }
+  #tab-cafe .farm-bar > .btn { flex: none; padding: 8px 10px; font-size: 13px; }
+  .cafe-bar { gap: 8px; margin: 10px 0; }
+  .cafe-bar .btn { padding: 9px 12px; font-size: 14px; }
+  .cafe-sales { margin-left: 0; width: 100%; }
+  .cafe-tip { font-size: 13px; }
+
+  /* 訂單卡 */
+  .cafe-grid { grid-template-columns: 1fr; gap: 10px; }
+  .cafe-order { padding: 10px 12px; }
+  .cafe-order .no { font-size: 24px; }
+  .cafe-order footer .btn { padding: 9px 14px; }
+
+  /* 今日供應:一列 3 個小卡 */
+  .cafe-cakes { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .cafe-cake .pick { border-radius: 10px; }
+  .cafe-cake .nm { padding: 4px 6px 6px; font-size: 12px; line-height: 1.35; }
+  .cafe-cake .mk { top: 4px; right: 4px; padding: 1px 6px; font-size: 11px; }
+  .cafe-cake .sold-btn { padding: 4px; font-size: 12px; }
+
+  /* 商品管理:圖+名稱一行,按鈕排在下面 */
+  .cafe-item { flex-wrap: wrap; gap: 8px 10px; padding: 8px 10px; }
+  .cafe-item img { width: 56px; height: 38px; }
+  .cafe-item .tx { flex: 1 1 0; }
+  .cafe-item .tx small { font-size: 12px; }
+  .cafe-item .ops { width: 100%; justify-content: flex-end; }
+  .cafe-item .ops .btn { padding: 6px 12px; }
+
+  /* 編輯視窗 */
+  #cafeEditDlg { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; padding: 16px; }
+  .cafe-form { grid-template-columns: 1fr; gap: 10px; }
+  .cafe-form-foot { position: sticky; bottom: -16px; background: var(--bg-card); padding: 10px 0; margin-bottom: -16px; }
+
+  /* 出單畫面 */
+  .cafe-kds { padding: 10px 10px 30px; }
+  .kds-head b { font-size: 20px; }
+  .kds-head span { display: none; }
+  .kds-head .btn + .btn { margin-left: 0; }
+  .kds-head .btn:first-of-type { margin-left: auto; }
+  .kds-grid { grid-template-columns: 1fr; }
+  .kds-grid .cafe-order .no { font-size: 32px; }
+  .kds-grid .cafe-order .its li { font-size: 19px; }
+}

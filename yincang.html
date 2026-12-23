@@ -46,8 +46,17 @@
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; margin-right: 10px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .cafe-order .kind { background: #111; color: #fff; }
+  @media (max-width: 640px) {
+    .wrap { padding: 10px 10px 40px; }
+    .yc-head { margin-bottom: 10px; gap: 10px; }
+    .yc-head img { width: 36px; height: 36px; }
+    .yc-head h1 { font-size: 18px; letter-spacing: .08em; }
+    .card { padding: 12px; border-radius: 12px; }
+    .status { min-height: 0; padding: 6px 10px; margin-top: 8px; }
+    .yc-hide-m { display: none; }
+  }
 </style>
-<link rel="stylesheet" href="cafe-admin.css?v=1222b">
+<link rel="stylesheet" href="cafe-admin.css?v=1223a">
 </head>
 <body>
 <div class="wrap">
@@ -63,7 +72,7 @@
     <section class="card">
       <div class="farm-bar">
         <div id="cafePills" class="fmt-pills"></div>
-        <button class="btn btn-secondary" onclick="loadCafe(false)">↻ 重新整理</button>
+        <button class="btn btn-secondary" onclick="loadCafe(false)" title="重新整理">↻<span class="yc-hide-m"> 重新整理</span></button>
       </div>
       <div id="cafeStatus" class="status">第一次要輸入密碼（跟農場訂單同一組）</div>
       <div id="cafeBody"></div>
