@@ -30,6 +30,7 @@
 .farm-ship { font-weight: 700; color: var(--text); }
 .farm-total { margin-left: auto; font-size: 18px; font-weight: 700; color: var(--text); }
 .farm-items { margin: 10px 0; font-size: 17px; font-weight: 700; line-height: 1.6; color: var(--text); }
+.farm-pre { display: inline-block; margin-right: 8px; padding: 0 9px; border-radius: 99px; background: #ee9a56; color: #fff; font-size: 13px; vertical-align: 2px; }
 .farm-who { font-size: 14px; line-height: 1.8; color: var(--text); overflow-wrap: anywhere; }
 .farm-last5 { display: inline-block; margin-top: 8px; padding: 6px 12px; border-radius: 8px; background: var(--cat-orange-bg); color: var(--cat-orange-text); font-size: 14px; }
 .farm-last5 b { font-size: 20px; letter-spacing: .1em; }

@@ -187,7 +187,7 @@ function renderFarmOrders() {
         <span>${escapeHtml(o.time.slice(5, 16).replace("-", "/"))}</span><span class="farm-ship">${escapeHtml(o.shipName)}</span><span>${escapeHtml(o.payName)}</span>
         <span class="farm-total">${o.fee ? `<small>含運費 ${farmMoney(o.fee)}</small>` : ""}${farmMoney(o.total)}</span>
       </div>
-      <div class="farm-items">${escapeHtml(farmItems(o))}</div>
+      <div class="farm-items">${o.items.some(i => /^HH-B[BL]/.test(i.sku)) && !["已出貨", "已送達", "已取貨", "已完成", "已取消", "待退款", "已退款"].includes(o.status) ? `<span class="farm-pre">預購</span>` : ""}${escapeHtml(farmItems(o))}</div>
       <div class="farm-who">${escapeHtml(o.name)}　${escapeHtml(o.phone)}　${escapeHtml(o.email)}${o.addr ? "<br>" + escapeHtml(o.addr) : ""}${o.note ? "<br>備註：" + escapeHtml(o.note) : ""}</div>
       ${o.last5 ? `<div class="farm-last5">匯款後五碼 <b>${escapeHtml(o.last5)}</b></div>` : ""}
       ${o.ship !== "pickup" && o.status !== "已取消" ? `<form class="farm-track" onsubmit="saveFarmTrack(event,${o.id})">
