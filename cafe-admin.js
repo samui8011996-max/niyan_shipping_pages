@@ -137,6 +137,7 @@ function cafeOrderCard(o, big) {
     <ul class="its">${o.items.map(l => `<li><span class="q">${l.qty}</span><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span></li>`).join("")}</ul>
     ${o.note ? `<div class="note">備註:${cafeEsc(o.note)}</div>` : ""}
     <footer><span class="tt">${cafeMoney(o.total)}</span><span class="at">${o.at.slice(5, 16)}</span>
+      <button class="btn btn-secondary print" onclick="cafePrint(${o.id})">印明細</button>
       ${next ? `<button class="btn btn-primary" onclick="cafeSetStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
       ${!CAFE_DONE.includes(o.status) && !big ? `<button class="btn btn-secondary" onclick="cafeSetStatus(${o.id},'已取消')">取消</button>` : ""}
     </footer></article>`;
@@ -171,6 +172,40 @@ async function cafeSetStatus(id, to) {
     alert(e.message);
   }
   renderCafe();
+}
+
+// ----- 印明細(熱感紙,XP-N160II:紙 80mm、可印 72mm) -----
+// 直接印這一頁(列印時只留 #cafeReceipt),不開新視窗,全螢幕出單畫面也能印。
+// 紙張高度照內容量出來,印完就切,不會拖一長條白紙。
+const cafePayText = o => o.status === "已取消" ? "已取消" : o.kind === "pre" ? (o.status === "已取貨" ? "已付款" : "取貨時付款") : o.status === "待結帳" ? "未結帳" : "已結帳";
+function cafeReceiptHtml(o) {
+  const row = (k, v) => v ? `<div class="kv"><span>${k}</span><b>${v}</b></div>` : "";
+  const n = o.items.reduce((s, l) => s + l.qty, 0);
+  return `<div class="shop">隱倉咖啡</div><div class="sub">${o.kind === "pre" ? "預訂明細" : "點餐明細"}</div>
+    <div class="top"><span class="kind">${CAFE_KIND_NAME[o.kind]}</span><span class="no">${cafeEsc(o.no)}</span></div>
+    ${o.kind === "dine" ? row("桌號", `第 ${cafeEsc(o.table)} 桌`) + row("人數", `${cafeEsc(o.people)} 位`) : ""}
+    ${o.kind === "take" ? row("手機後三碼", cafeEsc(o.tail)) : ""}
+    ${o.kind === "pre" ? row("取貨", cafePickup(o.pickup)) + row("姓名", cafeEsc(o.name)) + row("電話", cafeEsc(o.phone)) : ""}
+    ${row("下單時間", cafeEsc(o.at.slice(0, 16)))}
+    <div class="its">${o.items.map(l => `<div class="it"><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span><span class="q">×${l.qty}</span><span class="p">${cafeMoney(l.price * l.qty)}</span></div>`).join("")}</div>
+    ${o.note ? `<div class="memo">備註：${cafeEsc(o.note)}</div>` : ""}
+    <div class="sum"><span>合計 ${n} 項</span><b>${cafeMoney(o.total)}</b></div>
+    <div class="pay">${cafePayText(o)}</div>
+    <div class="foot">本明細非統一發票</div>`;
+}
+function cafePrint(id) {
+  const o = cafe.orders.find(x => x.id === id) || cafeLog?.orders.find(x => x.id === id);
+  if (!o) return;
+  let el = document.getElementById("cafeReceipt"), page = document.getElementById("cafeReceiptPage");
+  if (!el) {
+    el = document.createElement("div"); el.id = "cafeReceipt"; el.setAttribute("aria-hidden", "true"); document.body.append(el);
+    page = document.createElement("style"); page.id = "cafeReceiptPage"; document.head.append(page);
+  }
+  el.innerHTML = cafeReceiptHtml(o);
+  // 高度至少 80mm:比寬度短的話瀏覽器會當成橫式轉 90 度
+  const mm = Math.max(80, Math.ceil(el.getBoundingClientRect().height * 25.4 / 96) + 2);
+  page.textContent = `@page { size: 72mm ${mm}mm; margin: 0; }`;
+  window.print();
 }
 
 // ----- 出單畫面(平板) -----
