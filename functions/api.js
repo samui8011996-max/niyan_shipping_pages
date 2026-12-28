@@ -82,6 +82,10 @@ export async function onRequestPost(context) {
       case 'markCakeCopied':    return await handleMarkCakeCopied(env, body);
       // 小遊戲留的 Email(game 資料庫 game_leads)：要密碼 LEADS_KEY，只讀不寫
       case 'getGameLeads':      return await handleGetGameLeads(env, body);
+      // 2027 新年活動(game 資料庫)：喵神籤查詢／印卡、數羊每日排行。同一把 LEADS_KEY
+      case 'getFortunes':       return await handleGetFortunes(env, body);
+      case 'markFortunePrinted': return await handleMarkFortunePrinted(env, body);
+      case 'getSheepDay':       return await handleGetSheepDay(env, body);
       case 'getLaserParams':    return await handleGetLaserParams(env);           // 雷雕網站的功率/速度參考表
       case 'saveLaserParams':   return await handleSaveLaserParams(env, body);
       // 其餘（分類訂單 → 廠商試算表）原樣轉送
@@ -1214,4 +1218,73 @@ async function handleGetGameLeads(env, body) {
     }
   }
   return json({ ok: true, leads: rs.results || [], scores });
+}
+
+/* ---------- 2027 新年活動(官網分頁「喵神籤／數羊」) ----------
+ * 喵神籤：fortune_draws 每個信箱最後一支籤(card 欄是組好的籤文 JSON)。印卡後填 printed_at，客人就不能再換籤。
+ * 數羊：sheep_daily 每天每個信箱最高分。
+ */
+function gameAuth(env, body) {
+  const want = String((env && env.LEADS_KEY) || '');
+  if (!want) return '還沒設定密碼(Cloudflare Pages 環境變數 LEADS_KEY)';
+  if (String(body.key || '') !== want) return 'badKey';
+  if (!env.GAME_DB) return '遊戲資料庫尚未綁定(GAME_DB)';
+  return '';
+}
+function gameAuthFail(err) {
+  return json(err === 'badKey' ? { ok: false, badKey: true, error: '密碼不對' } : { ok: false, error: err });
+}
+
+// 雷雕網站印詩籤用：不用密碼也能查，但信箱只回遮一半的(ab***@gmail.com)；帶對 LEADS_KEY 才回完整信箱
+function maskEmail(e) {
+  const [u, d] = String(e || '').split('@');
+  return d ? (u.slice(0, 2) + '***@' + d) : '***';
+}
+// body.emails = [信箱…](一次最多 200 個)；沒給就列最近 200 筆
+async function handleGetFortunes(env, body) {
+  if (!env.GAME_DB) return json({ ok: false, error: '遊戲資料庫尚未綁定(GAME_DB)' });
+  const full = body.key && !gameAuth(env, body);
+  const emails = [...new Set((body.emails || []).map(e => String(e).trim().toLowerCase()).filter(Boolean))].slice(0, 200);
+  const cols = 'id, email, grade, card, draws, created_at, updated_at, printed_at, order_no';
+  let rs;
+  if (emails.length) {
+    rs = await env.GAME_DB.prepare(`SELECT ${cols} FROM fortune_draws WHERE email IN (${emails.map((_, i) => '?' + (i + 1)).join(',')})`)
+      .bind(...emails).all();
+  } else {
+    rs = await env.GAME_DB.prepare(`SELECT ${cols} FROM fortune_draws ORDER BY updated_at DESC LIMIT 200`).all();
+  }
+  const rows = (rs.results || []).map(r => ({ ...r, card: jsonOr(r.card) }));
+  const found = new Set(rows.map(r => r.email));
+  if (emails.length) rows.sort((a, b) => emails.indexOf(a.email) - emails.indexOf(b.email));
+  if (!full) rows.forEach(r => { r.email = maskEmail(r.email); });
+  return json({ ok: true, rows, masked: !full, missing: emails.filter(e => !found.has(e)) });
+}
+function jsonOr(s) { try { return JSON.parse(s); } catch (_) { return null; } }
+
+// body.ids = [籤號…]，body.orderNos = {籤號: 訂單編號}(可省略)；body.undo = true 取消已印(印錯時用)
+// 雷雕網站印完直接標記，不用密碼
+async function handleMarkFortunePrinted(env, body) {
+  if (!env.GAME_DB) return json({ ok: false, error: '遊戲資料庫尚未綁定(GAME_DB)' });
+  const ids = (body.ids || []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 200);
+  if (!ids.length) return json({ ok: false, error: '沒有要標記的籤' });
+  const orderNos = body.orderNos || {};
+  const stmts = ids.map(id => body.undo
+    ? env.GAME_DB.prepare('UPDATE fortune_draws SET printed_at = NULL, order_no = NULL WHERE id = ?1').bind(id)
+    : env.GAME_DB.prepare('UPDATE fortune_draws SET printed_at = COALESCE(printed_at, ?2), order_no = COALESCE(?3, order_no) WHERE id = ?1')
+        .bind(id, Date.now(), orderNos[id] ? String(orderNos[id]).slice(0, 60) : null));
+  await env.GAME_DB.batch(stmts);
+  return json({ ok: true, count: ids.length });
+}
+
+// body.day = 'yyyy-mm-dd'(台灣日期)；回傳當天完整排行(含信箱)與抽獎券名單
+async function handleGetSheepDay(env, body) {
+  const err = gameAuth(env, body);
+  if (err) return gameAuthFail(err);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? body.day : todayTw();
+  const ticket = Number(body.ticket) || 60;
+  const rs = await env.GAME_DB.prepare(
+    'SELECT email, score, w, g, k, wrong, secs, plays, updated_at FROM sheep_daily WHERE day = ?1 ORDER BY score DESC, updated_at ASC LIMIT 500'
+  ).bind(day).all();
+  const rows = rs.results || [];
+  return json({ ok: true, day, rows, tickets: rows.filter(r => r.score >= ticket).map(r => r.email), ticket });
 }
