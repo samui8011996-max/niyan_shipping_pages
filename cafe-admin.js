@@ -125,6 +125,7 @@ function renderCafe() {
 // ----- 出單 -----
 const cafeWho = o => o.kind === "dine" ? `第 ${cafeEsc(o.table)} 桌・${o.people} 位` : o.kind === "take" ? `外帶・後三碼 <b>${cafeEsc(o.tail)}</b>` : `${cafeEsc(o.name)}　<a href="tel:${cafeEsc(o.phone)}">${cafeEsc(o.phone)}</a>`;
 const cafePickup = p => { if (!p) return ""; const d = new Date(p.slice(0, 10) + "T00:00:00Z"); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${"日一二三四五六"[d.getUTCDay()]}) ${p.slice(11)}`; };
+const cafeUnpaid = o => ["待結帳", "待確認", "已確認"].includes(o.status);   // 還沒收錢,可以按 9 折
 const cafeSpec = l => [l.size, ...(l.opts || [])].filter(Boolean).join("・");
 
 function cafeOrderCard(o, big) {
@@ -136,8 +137,9 @@ function cafeOrderCard(o, big) {
     ${o.kind === "pre" ? `<div class="pk">取貨 <b>${cafePickup(o.pickup)}</b></div>` : ""}
     <ul class="its">${o.items.map(l => `<li><span class="q">${l.qty}</span><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span></li>`).join("")}</ul>
     ${o.note ? `<div class="note">備註:${cafeEsc(o.note)}</div>` : ""}
-    <footer><span class="tt">${cafeMoney(o.total)}</span><span class="at">${o.at.slice(5, 16)}</span>
+    <footer><span class="tt">${o.off ? `<s>${cafeMoney(o.total + o.off)}</s> ` : ""}${cafeMoney(o.total)}${o.off ? ` <em>9 折</em>` : ""}</span><span class="at">${o.at.slice(5, 16)}</span>
       <button class="btn btn-secondary print" onclick="cafePrint(${o.id})">印明細</button>
+      ${cafeUnpaid(o) ? `<button class="btn btn-secondary disc${o.off ? " on" : ""}" onclick="cafeDiscount(${o.id})">${o.off ? "取消 9 折" : "打 9 折"}</button>` : ""}
       ${next ? `<button class="btn btn-primary" onclick="cafeSetStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
       ${!CAFE_DONE.includes(o.status) && !big ? `<button class="btn btn-secondary" onclick="cafeSetStatus(${o.id},'已取消')">取消</button>` : ""}
     </footer></article>`;
@@ -174,6 +176,16 @@ async function cafeSetStatus(id, to) {
   renderCafe();
 }
 
+async function cafeDiscount(id) {
+  const o = cafe.orders.find(x => x.id === id) || cafeLog?.orders.find(x => x.id === id);
+  if (!o || o.busy) return;
+  o.busy = true;   // 連點兩下不要變成打折又取消
+  try { Object.assign(o, (await cafeCall({ action: "discount", id, on: !o.off })).order); }
+  catch (e) { if (e.data?.order) Object.assign(o, e.data.order); alert(e.message); }
+  o.busy = false;
+  renderCafe();
+}
+
 // ----- 印明細(熱感紙,XP-N160II:紙 80mm、可印 72mm) -----
 // 直接印這一頁(列印時只留 #cafeReceipt),不開新視窗,全螢幕出單畫面也能印。
 // 紙張高度照內容量出來,印完就切,不會拖一長條白紙。
@@ -189,6 +201,7 @@ function cafeReceiptHtml(o) {
     ${row("下單時間", cafeEsc(o.at.slice(0, 16)))}
     <div class="its">${o.items.map(l => `<div class="it"><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span><span class="q">×${l.qty}</span><span class="p">${cafeMoney(l.price * l.qty)}</span></div>`).join("")}</div>
     ${o.note ? `<div class="memo">備註：${cafeEsc(o.note)}</div>` : ""}
+    ${o.off ? `<div class="kv offs"><span>小計</span><b>${cafeMoney(o.total + o.off)}</b></div><div class="kv"><span>9 折優惠</span><b>-${cafeMoney(o.off)}</b></div>` : ""}
     <div class="sum"><span>合計 ${n} 項</span><b>${cafeMoney(o.total)}</b></div>
     <div class="pay">${cafePayText(o)}</div>
     <div class="foot">本明細非統一發票</div>`;
@@ -242,6 +255,7 @@ function cafeReceiptCanvas(o) {
       for (const t of ls) { put(t, L + 2 * MM, 6 * MM); y += 6 * MM; }
       y += 1.5 * MM;
     }
+    if (o.off) { y += 2 * MM; row("小計", cafeMoney(o.total + o.off)); row("9 折優惠", "-" + cafeMoney(o.off)); }
     y += 2 * MM; font(12, 700); put(`合計 ${o.items.reduce((s, l) => s + l.qty, 0)} 項`, L, 9 * MM);
     font(20, 700); put(cafeMoney(o.total), R, 9 * MM, "right"); y += 9 * MM;
     font(12, 700); put(cafePayText(o), R, 6 * MM, "right"); y += 9 * MM;
@@ -551,8 +565,9 @@ function cafeLogHtml() {
     const ok = cafeLog.orders.filter(o => !["已取消", "待結帳", "待確認"].includes(o.status));
     const sum = {};
     ok.forEach(o => o.items.forEach(l => { const k = l.name + (l.size ? `(${l.size})` : ""); sum[k] = sum[k] || { n: 0, $: 0 }; sum[k].n += l.qty; sum[k].$ += l.qty * l.price; }));
+    const offs = ok.reduce((s, o) => s + (o.off || 0), 0);
     const by = k => ok.filter(o => (k === "pre") === (o.kind === "pre")).reduce((s, o) => s + o.total, 0);
-    body = `<div class="cafe-bar"><span>店內 <b>${cafeMoney(by("shop"))}</b></span><span>預訂 <b>${cafeMoney(by("pre"))}</b></span><span>共 ${ok.length} 張(不含取消、未結帳)</span></div>
+    body = `<div class="cafe-bar"><span>店內 <b>${cafeMoney(by("shop"))}</b></span><span>預訂 <b>${cafeMoney(by("pre"))}</b></span><span>共 ${ok.length} 張(不含取消、未結帳)</span>${offs ? `<span>9 折共折 <b>${cafeMoney(offs)}</b>(上面是實收,下表是原價)</span>` : ""}</div>
       <table class="cafe-table"><thead><tr><th>品項</th><th>數量</th><th>金額</th></tr></thead><tbody>${Object.entries(sum).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${cafeEsc(k)}</td><td>${v.n}</td><td>${cafeMoney(v.$)}</td></tr>`).join("") || `<tr><td colspan="3">沒有資料</td></tr>`}</tbody></table>
       <details class="cafe-done"><summary>這天全部的單 ${cafeLog.orders.length} 張</summary><div class="cafe-grid">${cafeLog.orders.map(o => cafeOrderCard(o, true)).join("")}</div></details>`;
   }

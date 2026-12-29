@@ -99,13 +99,14 @@ export async function onRequestPost({ request, env }) {
       case 'menu': return await menu(DB);
       case 'create': return await create(DB, body, request.headers.get('CF-Connecting-IP') || '');
       case 'mine': return await mine(DB, body);
-      case 'admin': case 'news': case 'status': case 'today': case 'item': case 'item-del': case 'photo': case 'sort': case 'history': {
+      case 'admin': case 'news': case 'status': case 'discount': case 'today': case 'item': case 'item-del': case 'photo': case 'sort': case 'history': {
         const want = String(env.FARM_KEY || env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 FARM_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
         if (body.action === 'admin') return await admin(DB);
         if (body.action === 'news') return await news(DB);
         if (body.action === 'status') return await setStatus(DB, body);
+        if (body.action === 'discount') return await setDiscount(DB, body);
         if (body.action === 'today') return await setToday(DB, body);
         if (body.action === 'item') return await saveItem(DB, body);
         if (body.action === 'item-del') return await removeItem(DB, body);
@@ -138,6 +139,9 @@ async function ensureTable(DB) {
     DB.prepare('CREATE TABLE IF NOT EXISTS cafe_photos (id INTEGER PRIMARY KEY AUTOINCREMENT, "類型" TEXT NOT NULL, "資料" TEXT NOT NULL, "建立時間" TEXT NOT NULL)'),
     DB.prepare('CREATE TABLE IF NOT EXISTS cafe_settings ("名稱" TEXT PRIMARY KEY, "內容" TEXT NOT NULL)'),
   ]);
+  // 2026-12-29 加的欄位:折扣 = 折掉多少錢。「總額」一律是實收(已扣折扣),原價 = 總額 + 折扣
+  const col = await DB.prepare(`SELECT name FROM pragma_table_info('cafe_orders') WHERE name = '折扣'`).first();
+  if (!col) try { await DB.prepare('ALTER TABLE cafe_orders ADD COLUMN "折扣" INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
   const has = await DB.prepare('SELECT id FROM cafe_items LIMIT 1').first();
   if (!has) {
     const now = tw();
@@ -286,7 +290,7 @@ async function mine(DB, b) {
 const orderOf = r => ({
   id: r.id, no: r['單號'], kind: r['類型'], table: r['桌號'] || '', people: r['人數'] || 0, tail: r['後三碼'] || '',
   name: r['姓名'] || '', phone: r['電話'] || '', pickup: r['取貨時間'] || '', items: JSON.parse(r['品項'] || '[]'),
-  total: r['總額'], note: r['備註'] || '', status: r['狀態'], at: r['建立時間'], updated: r['更新時間'],
+  total: r['總額'], off: r['折扣'] || 0, note: r['備註'] || '', status: r['狀態'], at: r['建立時間'], updated: r['更新時間'],
 });
 
 async function admin(DB) {
@@ -322,6 +326,19 @@ async function setStatus(DB, b) {
   const now = tw();
   await DB.prepare('UPDATE cafe_orders SET "狀態" = ?, "更新時間" = ? WHERE id = ?').bind(to, now, r.id).run();
   return json({ ok: true, order: orderOf({ ...r, '狀態': to, '更新時間': now }) });
+}
+
+// 店員結帳時按的 9 折:整張單打折、四捨五入到元。只有還沒收錢的單可以改,重按是取消
+const UNPAID = ['待結帳', '待確認', '已確認'];
+async function setDiscount(DB, b) {
+  const r = await DB.prepare('SELECT * FROM cafe_orders WHERE id = ?').bind(Number(b.id)).first();
+  if (!r) return fail('找不到這張單');
+  if (!UNPAID.includes(r['狀態'])) return fail(`這張單已經是「${r['狀態']}」，不能改折扣`, { order: orderOf(r) });
+  const full = JSON.parse(r['品項'] || '[]').reduce((s, l) => s + l.price * l.qty, 0);
+  const total = b.on ? Math.round(full * 9 / 10) : full, now = tw();
+  const res = await DB.prepare('UPDATE cafe_orders SET "總額" = ?, "折扣" = ?, "更新時間" = ? WHERE id = ? AND "狀態" = ?').bind(total, full - total, now, r.id, r['狀態']).run();
+  if (!res.meta.changes) return fail('這張單剛剛被改過，請重新整理再按一次');
+  return json({ ok: true, order: orderOf({ ...r, '總額': total, '折扣': full - total, '更新時間': now }) });
 }
 
 async function setToday(DB, b) {
