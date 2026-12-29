@@ -140,7 +140,7 @@ function renderFarmBookings() {
 }
 async function dropFarmBooking(id, action) {
   const b = farmBookings.find(x => x.id === id), off = action === "bk-off";
-  if (!confirm(off ? `取消 ${b.day}${b.slot} ${b.name} 的預約?系統不會通知客人,請記得打電話:${b.phone}` : `刪除 ${b.name} 的預約資料?刪掉不能復原。`)) return;
+  if (!confirm(off ? `取消 ${b.day}${b.slot} ${b.name} 的預約?系統會寄信通知客人(有留信箱的才會收到),也請記得打電話:${b.phone}` : `刪除 ${b.name} 的預約資料?刪掉不能復原。`)) return;
   try {
     await farmCall({ action, id });
     if (off) b.status = "已取消"; else farmBookings = farmBookings.filter(x => x.id !== id);

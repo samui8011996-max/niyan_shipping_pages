@@ -17,12 +17,12 @@
  *
  * 訂單有客人姓名電話地址，兩把密碼都沒設時 list 一律拒絕，不會變成公開。
  * bk- 開頭的是採果預約，寫在 _farm-booking.js
- * 寄信：下單、出貨、取消、退款會寄信給客人。透過農場 Gmail 的 Apps Script 寄，
+ * 寄信：下單、出貨、取消、退款、採果預約／取消會寄信給客人。透過 NIYAN Gmail 的 Apps Script 寄，
  *   Pages 環境變數 FARM_MAIL_URL(網址)、FARM_MAIL_KEY(暗號)；沒設定就不寄，訂單照收。
  *
  * 改價錢：這裡的 PRODUCTS 和農場網站 shop.js 的 PRODUCTS 要一起改(對不起來時客人會被擋下並提示重新整理)。
  */
-import { bookingTable, bookings, dayText, days, book, findBookings, cancelBooking, offBooking, removeBooking } from './_farm-booking.js';
+import { bookingTable, bookings, dayText, days, book, findBookings, cancelBooking, offBooking, removeBooking, sendBookingMail } from './_farm-booking.js';
 
 // 宅配每張訂單加一次運費(使用者 2026-12-17)：有藍莓走黑貓冷藏 COLD_FEE；dry = 常溫商品(2026-12-23 起番茄也是)，整張單都是 dry 收 DRY_FEE；cvs = 可超商取貨(只有爆薏仁)。short = 出貨時看的簡寫
 const PRODUCTS = {
@@ -79,8 +79,8 @@ export const tw = (ms = Date.now()) => new Date(ms + 8 * 3600 * 1000).toISOStrin
 export const text = (v, max) => String(v ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim().slice(0, max);
 export const phoneOf = v => String(v ?? '').replace(/\D/g, '').replace(/^886/, '0');
 
-const mailOf = v => String(v ?? '').trim().toLowerCase();
-const isMail = v => v.length <= 100 && /^[^\s@<>"',;:()\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v);
+export const mailOf = v => String(v ?? '').trim().toLowerCase();
+export const isMail = v => v.length <= 100 && /^[^\s@<>"',;:()\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v);
 
 export async function onRequestOptions() {
   return new Response(null, { headers: CORS });
@@ -99,21 +99,26 @@ export async function onRequestPost({ request, env, waitUntil }) {
       waitUntil(sendMail(env, row, event).catch(e => console.error('寄信失敗', row['訂單編號'], e.message)));
       return true;
     };
+    const bkMail = (row, event) => {
+      if (!env.FARM_MAIL_URL || !env.FARM_MAIL_KEY || !row['信箱']) return false;
+      waitUntil(sendBookingMail(env, row, event).catch(e => console.error('寄信失敗', row['預約編號'], e.message)));
+      return true;
+    };
     switch (body.action) {
       case 'create': return await create(env.DB, body, mail);
       case 'lookup': return await lookup(env.DB, body, waitUntil);
       case 'paid': return await paid(env.DB, body);
       case 'cancel': return await cancel(env.DB, body, mail);
       case 'bk-days': return await days(env.DB);
-      case 'bk-create': return await book(env.DB, body);
+      case 'bk-create': return await book(env.DB, body, bkMail);
       case 'bk-find': return await findBookings(env.DB, body);
-      case 'bk-cancel': return await cancelBooking(env.DB, body);
+      case 'bk-cancel': return await cancelBooking(env.DB, body, bkMail);
       case 'bk-off': case 'bk-del':
       case 'list': case 'status': case 'track': case 'sync': case 'sender': case 'news': case 'delete': {
         const want = String(env.FARM_KEY || env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 FARM_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
-        if (body.action === 'bk-off') return await offBooking(env.DB, body);
+        if (body.action === 'bk-off') return await offBooking(env.DB, body, bkMail);
         if (body.action === 'bk-del') return await removeBooking(env.DB, body);
         if (body.action === 'list') return await list(env.DB, body);
         if (body.action === 'status') return await setStatus(env.DB, body, mail);
@@ -479,9 +484,12 @@ ${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;back
 <p style="margin:22px 0"><a href="${link}" style="display:inline-block;padding:11px 26px;background:#605980;color:#fff;border-radius:99px;text-decoration:none">查看訂單</a></p>
 <p style="margin:0;font-size:14px">${event === 'created' ? '查看訂單時請輸入訂購的電話或信箱。出貨前可以在那一頁取消訂單。<br>' : ''}不是您訂購的嗎？請忽略這封信。</p></div>`;
   const plain = [title, `訂單編號 ${r['訂單編號']}`, say(r), ...(track ? [`${trackName} ${track}`, `查配送進度：${trackUrl}`] : []), ...bank.map(x => x.join('：')), ...items.map(i => `${i.name} × ${i.qty}  ${money(i.price * i.qty)}`), ...(Number(r['運費']) ? [`${feeName} ${money(Number(r['運費']))}`] : []), `總金額 ${money(r['總額'])}`, `查看訂單：${link}`].join('\n');
-  const res = await fetch(env.FARM_MAIL_URL, {
-    method: 'POST', body: JSON.stringify({ key: env.FARM_MAIL_KEY, to: r['信箱'], subject: `【HIHI 農場】${title} ${r['訂單編號']}`, html, plain }),
-  });
+  await postMail(env, r['信箱'], `【HIHI 農場】${title} ${r['訂單編號']}`, html, plain);
+}
+
+// 交給 NIYAN Gmail 的 Apps Script 寄(寄信程式_貼到GoogleAppsScript.txt)；回的不是 ok 就丟錯，記在 Cloudflare 記錄裡
+export async function postMail(env, to, subject, html, plain) {
+  const res = await fetch(env.FARM_MAIL_URL, { method: 'POST', body: JSON.stringify({ key: env.FARM_MAIL_KEY, to, subject, html, plain }) });
   const out = (await res.text()).trim();
   if (out !== 'ok') throw new Error(out.slice(0, 200));
 }
