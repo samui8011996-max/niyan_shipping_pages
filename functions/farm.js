@@ -40,6 +40,8 @@ const PRODUCTS = {
 const COLD_FEE = 200, DRY_FEE = 80, CVS_FEE = 60;   // 黑貓冷藏／黑貓常溫／超商店到店，每張訂單一次。 農場網站 shop.js 也有一份，改的時候兩邊一起改
 const BANK = { code: '700', bank: '中華郵政', account: '03118280423438', holder: '陳志偉' };
 // 農場網站 shop.js 也有一份，改的時候兩邊一起改
+const PICKUP_ADDR = '苗栗縣後龍鎮田心路51號（後龍農會內）';
+const PICKUP_MAP = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('苗栗縣後龍鎮田心路51號');
 const PICKUP = '商品備好後，我們會打電話通知您，再麻煩您到隱倉咖啡取貨：苗栗縣後龍鎮田心路51號（後龍農會內）。取貨時間：週六、日 10:00–17:00，週一、二 12:00–17:00（週三、四、五公休）。';
 // 黑貓託運單寄件人的預設值(使用者 2026-12-17 同意直接寫)；在出貨幫手改過的話以 farm_settings 那份為準
 const SENDER = { name: 'HIHI 農場', phone: '0918556212', addr: '苗栗縣後龍鎮大山里5鄰80號' };
@@ -477,7 +479,7 @@ async function sendMail(env, r, event) {
 <p style="margin:0;color:#706793;font-weight:bold">HIHI 農場</p>
 <h1 style="margin:4px 0 12px;font-size:24px;color:#3a3550">${title}</h1>
 <p style="margin:0 0 12px">訂單編號 <b style="color:#40385f;font-size:19px">${r['訂單編號']}</b></p>
-<p style="margin:0 0 16px">${say(r)}</p>
+<p style="margin:0 0 16px">${say(r).replace(PICKUP_ADDR, `<a href="${PICKUP_MAP}" style="color:#706793">${PICKUP_ADDR}</a>`)}</p>
 ${track ? `<p style="margin:0 0 16px">${trackName} <b>${track}</b>　<a href="${trackUrl}" style="color:#706793">查配送進度</a></p>` : ''}
 ${bank.length ? `<table style="width:100%;margin:0 0 16px;padding:12px 16px;background:#fff;border-radius:12px">${bank.map(x => row(x[0], `<b>${x[1]}</b>`)).join('')}</table>` : ''}
 <table style="width:100%;padding:12px 16px;background:#fff;border-radius:12px">${items.map(i => row(`${i.name} × ${i.qty}`, money(i.price * i.qty))).join('')}${Number(r['運費']) ? row(feeName, money(Number(r['運費']))) : ''}${row(`總金額（${shipNameOf(r)}・${PAYS[r['付款方式']].name}）`, money(r['總額']), 'font-weight:bold;border-top:1px solid #ebe6d9')}</table>
