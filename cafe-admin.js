@@ -137,10 +137,11 @@ function cafeOrderCard(o, big) {
     ${o.kind === "pre" ? `<div class="pk">取貨 <b>${cafePickup(o.pickup)}</b></div>` : ""}
     <ul class="its">${o.items.map(l => `<li><span class="q">${l.qty}</span><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span></li>`).join("")}</ul>
     ${o.note ? `<div class="note">備註:${cafeEsc(o.note)}</div>` : ""}
-    <footer><span class="tt">${o.off ? `<s>${cafeMoney(o.total + o.off)}</s> ` : ""}${cafeMoney(o.total)}${o.off ? ` <em>9 折</em>` : ""}</span><span class="at">${o.at.slice(5, 16)}</span>
-      <button class="btn btn-secondary print" onclick="cafePrint(${o.id})">印明細</button>
-      ${cafeUnpaid(o) ? `<button class="btn btn-secondary disc${o.off ? " on" : ""}" onclick="cafeDiscount(${o.id})">${o.off ? "取消 9 折" : "打 9 折"}</button>` : ""}
+    <div class="pay"><div><span class="tt">${o.off ? `<s>${cafeMoney(o.total + o.off)}</s> ` : ""}${cafeMoney(o.total)}</span><span class="at">${o.at.slice(5, 16)}</span></div>
+      ${cafeUnpaid(o) ? `<button type="button" class="disc${o.off ? " on" : ""}" aria-pressed="${!!o.off}" title="${o.off ? "再按一次取消 9 折" : "整張單打 9 折"}" onclick="cafeDiscount(${o.id})">${o.off ? "9 折 ✕" : "打 9 折"}</button>` : o.off ? "<em>9 折</em>" : ""}</div>
+    <footer>
       ${next ? `<button class="btn btn-primary" onclick="cafeSetStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
+      <button class="btn btn-secondary print" onclick="cafePrint(${o.id})">印明細</button>
       ${!CAFE_DONE.includes(o.status) && !big ? `<button class="btn btn-secondary" onclick="cafeSetStatus(${o.id},'已取消')">取消</button>` : ""}
     </footer></article>`;
 }
