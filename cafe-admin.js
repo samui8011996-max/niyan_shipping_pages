@@ -188,7 +188,7 @@ async function cafeDiscount(id) {
 }
 
 // ----- 印明細(隱倉專用出單機:紙 58mm、可印 48mm = 384 點,沒有切刀用手撕) -----
-// 尺寸在兩個地方要一起改:這裡、cafe-admin.css 的 #cafeReceipt
+// 尺寸在三個地方要一起改:這裡、cafeReceiptCanvas(iPhone 的 PDF)、cafe-admin.css 的 #cafeReceipt
 const CAFE_PAPER = 48;
 // 直接印這一頁(列印時只留 #cafeReceipt),不開新視窗,全螢幕出單畫面也能印。
 // 紙張高度照內容量出來,印完就切,不會拖一長條白紙。
@@ -209,9 +209,93 @@ function cafeReceiptHtml(o) {
     <div class="pay">${cafePayText(o)}</div>
     <div class="foot">本明細非統一發票</div>`;
 }
+// iPhone / iPad 專用:出單機不支援 AirPrint,window.print() 印不到(還會跳「已阻擋自動列印」),
+// 改成產一張 48mm 寬的 PDF 直接丟到分享選單(不用下載),由出單機的 App 印。安卓、電腦照舊直接列印。
+// 明細畫成圖再包進 PDF:不用載字型,中文不會掉字。iPadOS 的 UA 會假裝成 Mac,要另外看觸控點數。
+const CAFE_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+function cafeReceiptCanvas(o) {
+  const MM = 16, PT = MM * 25.4 / 72, W = CAFE_PAPER * MM, L = 1.5 * MM, R = W - 1.5 * MM;   // 16 點/mm = 出單機 203dpi 的兩倍
+  const cv = document.createElement("canvas"), c = cv.getContext("2d");
+  const font = (pt, w = 500) => { c.font = `${w} ${pt * PT}px "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`; };
+  const wrap = (t, max) => {
+    const out = []; let s = "";
+    for (const ch of String(t)) {
+      if (ch === "\n") { out.push(s); s = ""; }
+      else if (s && c.measureText(s + ch).width > max) { out.push(s); s = ch.trim(); }
+      else s += ch;
+    }
+    return [...out, s];
+  };
+  const draw = () => {
+    let y = 3 * MM;
+    c.fillStyle = c.strokeStyle = "#000"; c.textBaseline = "middle";
+    const put = (t, x, h, align = "left") => { c.textAlign = align; c.fillText(t, x, y + h / 2); };   // 畫在 y ~ y+h 的中間
+    const line = (w, dash) => { c.lineWidth = w * MM; c.setLineDash(dash ? [MM, MM * .7] : []); c.beginPath(); c.moveTo(L, y); c.lineTo(R, y); c.stroke(); c.setLineDash([]); };
+    const row = (k, v) => {
+      if (!v) return;
+      font(10.5); const kw = c.measureText(k).width, h = 5.4 * MM; put(k, L, h);
+      font(10.5, 700); for (const t of wrap(v, R - L - kw - 2 * MM)) { put(t, R, h, "right"); y += h; }
+    };
+    font(16, 700); put("隱倉咖啡", W / 2, 7.5 * MM, "center"); y += 7.5 * MM;
+    font(10.5); put(o.kind === "pre" ? "預訂明細" : "點餐明細", W / 2, 6 * MM, "center"); y += 8 * MM;
+    line(.5); font(16, 700); put(CAFE_KIND_NAME[o.kind], L, 11 * MM); font(24, 700); put(o.no, R, 11 * MM, "right"); y += 11 * MM; line(.5); y += 2 * MM;
+    if (o.kind === "dine") { row("桌號", `第 ${o.table} 桌`); row("人數", `${o.people} 位`); }
+    if (o.kind === "take") row("手機後三碼", o.tail);
+    if (o.kind === "pre") { row("取貨", cafePickup(o.pickup)); row("姓名", o.name); row("電話", o.phone); }
+    row("下單時間", o.at.slice(5, 16));
+    y += 2 * MM; line(.3, true);
+    for (const l of o.items) {
+      y += 1.2 * MM; font(10.5, 700);
+      const price = cafeMoney(l.price * l.qty), qty = `×${l.qty}`;
+      const qx = R - Math.max(10.5 * MM, c.measureText(price).width) - MM, max = qx - c.measureText(qty).width - MM - L;   // 金額長就往左讓
+      put(price, R, 5.4 * MM, "right"); put(qty, qx, 5.4 * MM, "right"); c.textAlign = "left";
+      for (const t of wrap(l.name, max)) { put(t, L, 5.4 * MM); y += 5.4 * MM; }
+      if (cafeSpec(l)) { font(9.5); for (const t of wrap(cafeSpec(l), max)) { put(t, L, 4.8 * MM); y += 4.8 * MM; } }
+      y += 1.2 * MM; line(.3, true);
+    }
+    if (o.note) {
+      y += 2 * MM; font(10.5, 700);
+      const ls = wrap(`備註：${o.note}`, R - L - 4 * MM), h = (ls.length * 6 + 3) * MM;
+      c.lineWidth = .4 * MM; c.strokeRect(L, y, R - L, h); y += 1.5 * MM;
+      for (const t of ls) { put(t, L + 2 * MM, 6 * MM); y += 6 * MM; }
+      y += 1.5 * MM;
+    }
+    if (o.off) { y += 2 * MM; row("小計", cafeMoney(o.total + o.off)); row("9 折優惠", "-" + cafeMoney(o.off)); }
+    y += 2 * MM; font(10.5, 700); put(`合計 ${o.items.reduce((s, l) => s + l.qty, 0)} 項`, L, 9 * MM);
+    font(18, 700); put(cafeMoney(o.total), R, 9 * MM, "right"); y += 9 * MM;
+    font(10.5, 700); put(cafePayText(o), R, 6 * MM, "right"); y += 9 * MM;
+    font(9); put("本明細非統一發票", W / 2, 5 * MM, "center");
+    return y + 13 * MM;   // 最後留白到撕紙的地方
+  };
+  cv.width = W; cv.height = 10;
+  const h = Math.max(80 * MM, Math.ceil(draw()));   // 先跑一次量高度,再真的畫
+  cv.height = h; c.fillStyle = "#fff"; c.fillRect(0, 0, W, h); draw();
+  return cv;
+}
+function cafeReceiptPdf(o) {
+  const cv = cafeReceiptCanvas(o), jpg = atob(cv.toDataURL("image/jpeg", .92).split(",")[1]);
+  const w = (CAFE_PAPER * 72 / 25.4).toFixed(2), h = (CAFE_PAPER * 72 / 25.4 * cv.height / cv.width).toFixed(2), paint = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`;
+  let s = "%PDF-1.4\n"; const at = [];
+  ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /I 4 0 R >> >> /Contents 5 0 R >>`,
+    `<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n${jpg}\nendstream`,
+    `<< /Length ${paint.length} >>\nstream\n${paint}\nendstream`,
+  ].forEach((b, i) => { at.push(s.length); s += `${i + 1} 0 obj\n${b}\nendobj\n`; });
+  const x = s.length;
+  s += `xref\n0 6\n0000000000 65535 f \n${at.map(n => String(n).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return new File([Uint8Array.from(s, ch => ch.charCodeAt(0))], `隱倉明細_${o.no}.pdf`, { type: "application/pdf" });
+}
+// 從按下去到 share() 全程同步:iOS 只准在按的當下叫分享選單
+function cafeSharePdf(o) {
+  const f = cafeReceiptPdf(o);
+  const open = () => { const u = URL.createObjectURL(f); if (!window.open(u, "_blank")) location.href = u; setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  if (!navigator.canShare?.({ files: [f] })) return open();
+  navigator.share({ files: [f] }).catch(e => { if (e.name !== "AbortError") open(); });   // AbortError = 使用者自己關掉
+}
 function cafePrint(id) {
   const o = cafe.orders.find(x => x.id === id) || cafeLog?.orders.find(x => x.id === id);
   if (!o) return;
+  if (CAFE_IOS) return cafeSharePdf(o);
   let el = document.getElementById("cafeReceipt"), page = document.getElementById("cafeReceiptPage");
   if (!el) {
     el = document.createElement("div"); el.id = "cafeReceipt"; el.setAttribute("aria-hidden", "true"); document.body.append(el);
