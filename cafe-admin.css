@@ -176,33 +176,33 @@ body.cafe-kds-on { overflow: hidden; }
   .kds-grid .cafe-order .its li { font-size: 19px; }
 }
 
-/* ---------- 印明細(熱感紙可印寬 72mm;只有黑白,不要用灰色) ---------- */
+/* ---------- 印明細(58mm 熱感紙,可印寬 48mm;只有黑白,不要用灰色) ---------- */
 .kds-grid .cafe-order .pay .tt { font-size: 28px; }
 .kds-grid .cafe-order .pay .tt s { font-size: 18px; }
 .kds-grid .cafe-order .pay .disc { padding: 12px 20px; font-size: 18px; }
 .kds-grid .cafe-order footer .btn.print { background: #fff; color: #111; border: 1px solid #111; }
-#cafeReceipt { position: fixed; left: -9999px; top: 0; width: 72mm; box-sizing: border-box; padding: 3mm 3mm 5mm; background: #fff; color: #000;
-  font: 500 12pt/1.4 "Noto Sans TC", "Microsoft JhengHei", sans-serif; overflow-wrap: anywhere; }
-#cafeReceipt .shop { text-align: center; font-size: 18pt; font-weight: 700; letter-spacing: .12em; line-height: 1.3; }
+#cafeReceipt { position: fixed; left: -9999px; top: 0; width: 48mm; box-sizing: border-box; padding: 3mm 1.5mm 8mm; background: #fff; color: #000;
+  font: 500 10.5pt/1.4 "Noto Sans TC", "Microsoft JhengHei", sans-serif; overflow-wrap: anywhere; }
+#cafeReceipt .shop { text-align: center; font-size: 16pt; font-weight: 700; letter-spacing: .12em; line-height: 1.3; }
 #cafeReceipt .sub { text-align: center; }
 #cafeReceipt .top { display: flex; align-items: center; justify-content: space-between; margin: 2mm 0; padding: 1mm 0; border-block: .5mm solid #000; }
-#cafeReceipt .top .kind { font-size: 18pt; font-weight: 700; }
-#cafeReceipt .top .no { font-size: 26pt; font-weight: 700; line-height: 1.2; }
-#cafeReceipt .kv { display: flex; justify-content: space-between; gap: 3mm; }
+#cafeReceipt .top .kind { font-size: 16pt; font-weight: 700; }
+#cafeReceipt .top .no { font-size: 24pt; font-weight: 700; line-height: 1.2; }
+#cafeReceipt .kv { display: flex; justify-content: space-between; gap: 2mm; }
 #cafeReceipt .kv span { flex: none; }
 #cafeReceipt .kv b { text-align: right; }
 #cafeReceipt .its { margin-top: 2mm; border-top: .3mm dashed #000; }
-#cafeReceipt .it { display: flex; gap: 2mm; padding: 1.2mm 0; border-bottom: .3mm dashed #000; font-weight: 700; break-inside: avoid; }
+#cafeReceipt .it { display: flex; gap: 1mm; padding: 1.2mm 0; border-bottom: .3mm dashed #000; font-weight: 700; break-inside: avoid; }
 #cafeReceipt .it .n { flex: 1; min-width: 0; }
-#cafeReceipt .it small { display: block; font-size: 10.5pt; font-weight: 500; }
+#cafeReceipt .it small { display: block; font-size: 9.5pt; font-weight: 500; }
 #cafeReceipt .it .q, #cafeReceipt .it .p { flex: none; text-align: right; }
-#cafeReceipt .it .p { min-width: 14mm; }
+#cafeReceipt .it .p { min-width: 10.5mm; }
 #cafeReceipt .memo { margin-top: 2mm; padding: 1.5mm 2mm; border: .4mm solid #000; font-weight: 700; }
 #cafeReceipt .offs { margin-top: 2mm; }
 #cafeReceipt .sum { display: flex; justify-content: space-between; align-items: baseline; margin-top: 2mm; font-weight: 700; }
-#cafeReceipt .sum b { font-size: 20pt; line-height: 1.2; }
+#cafeReceipt .sum b { font-size: 18pt; line-height: 1.2; }
 #cafeReceipt .pay { text-align: right; font-weight: 700; }
-#cafeReceipt .foot { margin-top: 3mm; text-align: center; font-size: 9.5pt; }
+#cafeReceipt .foot { margin-top: 3mm; text-align: center; font-size: 9pt; }
 @media print {
   body:has(> #cafeReceipt) > *:not(#cafeReceipt) { display: none !important; }
   body:has(> #cafeReceipt) { background: #fff; overflow: visible; }
