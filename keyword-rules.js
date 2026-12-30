@@ -145,6 +145,7 @@ const REPLACE_PATTERNS = [
 // ---- LINE禮物個別商品的備註寫法(使用者 2026-10-21 在審核頁逐一決定)----
 // 用 LINE 的「商品編號」對應,沒列在這裡的商品一律照原本寫法(buildNoteFull)。
 //   short: true  → 改用跟蝦皮/官網同一套簡寫(shopee-shortcode.js 的 buildShortCode)
+//   pre          → 品名有這段字時,留在簡寫最前面(例如【新年禮物】)
 //   title        → 照原本寫法,只是把又長又是行銷字的品名換成短的
 //   spec         → 規格裡要換掉的字 [[找, 換成], ...]
 //   giantLaser   → 雷雕巨物招財貓:【雷雕】胖胖貓(巨)黃金 文字:XXX;沒填文字印「未雷雕換木片」
@@ -158,8 +159,9 @@ const LINE_NOTE_RULES = {
   "322381305": { dog: "黑", extra: "+檜木精油" },   // 旺旺芬芳好運組 招財犬 炭錢黑+檜木精油 → 狗 黑財+檜木精油
   "322027872": { dog: true },     // 【狗狗有財】好運旺旺招財犬 (富) → 狗 灰富 / 狗 白富(顏色看規格)
   "322301178": { short: true },   // 天后派對Q版媽祖公仔 → 媽祖
-  // 2026-12-30 改成新年版:不附帽子,「新年限定雷雕木片」是另購(加購: 新年雷雕-躺著也賺)→ 胖胖貓(大)黃金
-  "322575749": { short: true, addonRaw: true, old: { match: /聖誕帽/, rule: { short: true, extra: "+附聖誕帽", addonRaw: true } } },
+  // 2026-12-30 改成新年版:不附帽子,「新年限定雷雕木片」是另購(加購: 新年雷雕-躺著也賺)
+  // 前面留【新年禮物】跟普通款區分 → 【新年禮物】胖胖貓(大)黃金
+  "322575749": { short: true, pre: "【新年禮物】", addonRaw: true, old: { match: /聖誕帽/, rule: { short: true, extra: "+附聖誕帽", addonRaw: true } } },
   // 聖誕版舊單: 【聖誕禮物】胖胖招財招福貓(大)+附聖誕帽 → 【雷雕】胖胖貓(大)黃+附聖誕帽(帽子要印出來,不然會漏放)
   // 圓滾滾幸運貓團圓版 6 色 → 雙手貓(三入) 黃(使用者 2026-10-21)
   "322209152": { title: "雙手貓(三入) 黃" },
@@ -254,7 +256,8 @@ function buildNoteRaw(row) {
     const r = buildShortCode({ "商品名稱": stripLaserPromo(row["商品名稱"]), "規格設定": spec, "數量": qty });
     if (!r.unknown) {
       const tail = (rule.extra || "") + (addon ? LINE_LASER_ADDON_MARK + addon : "");
-      return tail ? r.compact.replace(/ x(\d+)$/, tail + " x$1") : r.compact;
+      const pre = rule.pre && String(row["商品名稱"] ?? "").includes(rule.pre) ? rule.pre : "";
+      return pre + (tail ? r.compact.replace(/ x(\d+)$/, tail + " x$1") : r.compact);
     }
     return buildNoteFull(row);
   }
