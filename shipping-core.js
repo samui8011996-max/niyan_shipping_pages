@@ -5,7 +5,7 @@
 // → 要同時上傳到兩邊廠商試算表,所以回傳「全部命中」的分類,依優先序排列
 function categorizeAll(row) {
   const hs = [
-    row["商品名稱"] ?? "",
+    stripLaserPromo(row["商品名稱"]),
     row["規格設定"] ?? "",
     row["客製刻印選項"] ?? "",
     row["_備註"] ?? "",

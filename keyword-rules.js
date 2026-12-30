@@ -34,6 +34,8 @@ function stripPromoZodiac(name) {
 
 // 空白字元可能是全形/半形/多個空白,逐字比對容易對不到 → 用正規表示式忽略空白處理
 const REMOVE_REGEX_PATTERNS = [
+  // 雷雕木片是另購,品名上的不算(見 stripLaserPromo)
+  /\s*\+?\s*新年限定雷雕木片/g,
   /【\s*送禮首選】/g,
   // 「【OO座送禮】」這種標題,12 星座版本一律刪掉(例如【處女座送禮】)
   /【(牡羊座|金牛座|雙子座|巨蟹座|獅子座|處女座|天秤座|天蠍座|射手座|摩羯座|水瓶座|雙魚座)送禮】/g,
@@ -149,13 +151,16 @@ const REPLACE_PATTERNS = [
 //   zodiacCat    → 星座貓 星座: 獅子座, 加購: 茶樹精油
 //   dog          → 狗 黑財 / 狗 黑富。dog 給顏色字就用那個顏色,給 true 就看規格的顏色;
 //                  財/富看規格「選擇狗狗: 財狗狗」「款式: 富」或品名的「(富)」;extra 接在最後
+//   old: { match, rule } → 同一個編號換過內容時,品名符合 match 的舊單改用 rule(null = 照原本寫法)
 const LINE_NOTE_RULES = {
   "322027870": { short: true },   // 水泥咬幣金錢招福蟾蜍 → 蟾蜍灰
   "322031898": { dog: "黑" },     // 金項鍊-好運旺旺招財犬 炭錢黑 → 狗 黑財 / 狗 黑富
   "322381305": { dog: "黑", extra: "+檜木精油" },   // 旺旺芬芳好運組 招財犬 炭錢黑+檜木精油 → 狗 黑財+檜木精油
   "322027872": { dog: true },     // 【狗狗有財】好運旺旺招財犬 (富) → 狗 灰富 / 狗 白富(顏色看規格)
   "322301178": { short: true },   // 天后派對Q版媽祖公仔 → 媽祖
-  "322575749": { short: true, extra: "+附聖誕帽", addonRaw: true },   // 【聖誕禮物】胖胖招財招福貓(大)+附聖誕帽 → 【雷雕】胖胖貓(大)黃+附聖誕帽(帽子要印出來,不然會漏放)
+  // 2026-12-30 改成新年版:不附帽子,「新年限定雷雕木片」是另購(加購: 新年雷雕-躺著也賺)→ 胖胖貓(大)黃金
+  "322575749": { short: true, addonRaw: true, old: { match: /聖誕帽/, rule: { short: true, extra: "+附聖誕帽", addonRaw: true } } },
+  // 聖誕版舊單: 【聖誕禮物】胖胖招財招福貓(大)+附聖誕帽 → 【雷雕】胖胖貓(大)黃+附聖誕帽(帽子要印出來,不然會漏放)
   // 圓滾滾幸運貓團圓版 6 色 → 雙手貓(三入) 黃(使用者 2026-10-21)
   "322209152": { title: "雙手貓(三入) 黃" },
   "322234353": { title: "雙手貓(三入) 黑" },
@@ -188,6 +193,7 @@ const LINE_NOTE_RULES = {
   "322633277": { title: "【新年福袋】發發發 888 招財福袋" },
   "322610356": { title: "【新年福袋】六六大順 666 開運福袋" },
   "322477901": { title: "【好運禮盒】繽紛好運精油組 胖胖貓(小)+精油" },
+  "322606614": { title: "【好運禮盒】繽紛好運精油組 胖胖貓(小)+精油", old: { match: /聖誕禮物/, rule: null } },
   "322460872": { spec: [["(格式:姓名+姓名)", ""]] },   // 汪喵閃閃好運組:雷雕選項不印格式說明
 };
 
@@ -200,8 +206,15 @@ function isLineZodiacCat(name) {
   return /開運胖胖貓/.test(name) && !/雷雕|永生花/.test(name);
 }
 
+// 品名寫「+新年限定雷雕木片」但木片是另購(LINE 322575749):判斷要不要雷雕時先拿掉這段,
+// 不然沒加購的也會被當成雷雕單。真的有加購時規格會寫「加購: 新年雷雕-○○」,照樣認得到
+function stripLaserPromo(text) {
+  return String(text ?? "").replace(/\s*\+?\s*新年限定雷雕木片/g, "");
+}
+
 function lineRuleFor(row) {
   const byId = LINE_NOTE_RULES[String(row["商品編號"] ?? "").trim()];
+  if (byId && byId.old && byId.old.match.test(String(row["商品名稱"] ?? ""))) return byId.old.rule;
   if (byId) return byId;
   if (isLineZodiacCat(String(row["商品名稱"] ?? ""))) return { zodiacCat: true };
   return null;
@@ -238,7 +251,7 @@ function buildNoteRaw(row) {
     const addonM = rule.addonRaw ? specAll.match(/[,，]?\s*加購[:：]\s*([^,，]*)/) : null;
     const addon = addonM && addonM[1].trim() !== "不加購" ? addonM[1].trim() : "";
     const spec = addonM ? specAll.replace(addonM[0], "") + (/雷雕/.test(addon) ? " 雷雕" : "") : specAll;
-    const r = buildShortCode({ "商品名稱": row["商品名稱"], "規格設定": spec, "數量": qty });
+    const r = buildShortCode({ "商品名稱": stripLaserPromo(row["商品名稱"]), "規格設定": spec, "數量": qty });
     if (!r.unknown) {
       const tail = (rule.extra || "") + (addon ? LINE_LASER_ADDON_MARK + addon : "");
       return tail ? r.compact.replace(/ x(\d+)$/, tail + " x$1") : r.compact;
