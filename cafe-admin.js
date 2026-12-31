@@ -132,6 +132,7 @@ function cafeSettings() {
 function renderSettings() {
   const row = (name, tip, on, fn) => `<button type="button" class="set-row" role="switch" aria-checked="${on}" onclick="${fn}()"><span><b>${name}</b><small>${tip}</small></span><i></i></button>`;
   document.getElementById("cafeSetRows").innerHTML =
+    `<button type="button" class="set-row" onclick="this.closest('dialog').close();cafeOpenKds()"><span><b>出單畫面</b><small>全螢幕大字，新單會響，螢幕不會自己關</small></span><em>開啟 →</em></button>` +
     row("新單通知", "有新訂單就跳通知，平板待機、沒開後台也會跳", cafePush, "cafePushToggle") +
     (CAFE_ANDROID ? row("一鍵列印", "按「印明細」直接出紙，不用選印表機（要裝 RawBT）", cafeDirect(), "cafeDirectToggle") : "");
 }
@@ -167,7 +168,6 @@ function cafeOrdersHtml() {
   const done = os.filter(o => o.at.slice(0, 10) === cafeToday() && CAFE_DONE.includes(o.status) && o.kind !== "pre");
   const sales = os.filter(o => o.at.slice(0, 10) === cafeToday() && o.kind !== "pre" && !["待結帳", "已取消"].includes(o.status)).reduce((s, o) => s + o.total, 0);
   return `<div class="cafe-bar">
-      <button class="btn btn-primary" onclick="cafeOpenKds()">開啟出單畫面(全螢幕・新單會響)</button>
       <span class="cafe-sales">今天店內已結帳 <b>${cafeMoney(sales)}</b></span></div>
     <h3 class="cafe-h">店內進行中 <small>${shop.length} 張</small></h3>
     <div class="cafe-grid">${shop.map(o => cafeOrderCard(o)).join("") || `<p class="cafe-empty">目前沒有單</p>`}</div>
