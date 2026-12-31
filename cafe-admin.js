@@ -125,15 +125,6 @@ function cafeHelpOrder() {
   location.href = `${CAFE_SITE}cafe.html?staff=1&m=dine${cafe?.staff ? `#s=${cafe.staff}` : ""}`;
 }
 
-// 全支付:平板／手機開「全支付商店後台」App(App 沒開放網頁直接叫,會先到商店頁按「開啟」);電腦沒有 App,開官方網頁版
-let cafePxWin = null;
-function cafeOpenPx() {
-  if (CAFE_ANDROID) return void (location.href = "intent://open#Intent;package=com.pxpayplus.merchant;S.browser_fallback_url=" + encodeURIComponent("https://play.google.com/store/apps/details?id=com.pxpayplus.merchant") + ";end");
-  if (/iPhone|iPad/.test(navigator.userAgent)) return void (location.href = "https://apps.apple.com/tw/app/id1620313383");
-  if (cafePxWin && !cafePxWin.closed) return cafePxWin.focus();
-  cafePxWin = window.open("https://merchant.pxpayplus.com/merchant_system_admin/login", "pxpay", "popup,width=1000,height=760");
-}
-
 // ----- 設定(右上角齒輪):都是「這台裝置」自己的開關 -----
 function cafeSettings() {
   renderSettings();
