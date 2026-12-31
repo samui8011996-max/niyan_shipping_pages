@@ -30,9 +30,10 @@ const PRE_MAX_DAYS = 30;
 const SLOT_MIN = 30;       // 取貨時段每 30 分鐘一格
 const MAX_QTY = 20, MAX_LINES = 30;
 
-const CATS = ['cake', 'gift', 'pizza', 'drink'];
+// 2026-12-31 加上架上商品的分類(名稱在 cafe-admin.js 的 CAFE_CAT_NAME、前台 cafe.js 的 CATS,三處一起改)
+const CATS = ['cake', 'whole', 'gift', 'pizza', 'drink', 'snack', 'farm', 'care', 'craft', 'etc'];
 const SUPPLY = ['cake', 'pizza', 'drink'];   // 店內供應可以在後台切 有／沒有／售完 的分類(禮盒只能預訂,不管)
-const WHERES = ['both', 'shop', 'pre'];   // both = 店內和預訂都可以、shop = 只在店內(內用／現場外帶)、pre = 只能預訂
+const WHERES = ['both', 'shop', 'pre', 'staff'];   // both = 店內和預訂都可以、shop = 只在店內(內用／現場外帶)、pre = 只能預訂、staff = 只給店員(架上商品;客人菜單看不到也點不到)
 const KINDS = { dine: '內用', take: '外帶', pre: '預訂' };
 const FLOW = {
   dine: ['待結帳', '製作中', '已出餐'],
@@ -99,10 +100,10 @@ export async function onRequestPost(ctx) {
     await ensureTable(env.DB);
     const DB = env.DB;
     switch (body.action) {
-      case 'menu': return await menu(DB);
+      case 'menu': return await menu(DB, !!body.staff && body.staff === await staffPass(env));
       case 'create': return await create(DB, body, request.headers.get('CF-Connecting-IP') || '', p => ctx.waitUntil(p), !!body.staff && body.staff === await staffPass(env));
       case 'mine': return await mine(DB, body);
-      case 'admin': case 'news': case 'status': case 'discount': case 'edit': case 'today': case 'item': case 'item-del': case 'photo': case 'sort': case 'history': case 'push-key': case 'push-on': case 'push-off': {
+      case 'admin': case 'news': case 'status': case 'discount': case 'edit': case 'pay': case 'today': case 'item': case 'item-del': case 'photo': case 'sort': case 'history': case 'push-key': case 'push-on': case 'push-off': {
         const want = String(env.FARM_KEY || env.LEADS_KEY || '');
         if (!want) return fail('還沒設定密碼(Cloudflare Pages 環境變數 FARM_KEY)');
         if (String(body.key || '') !== want) return fail('密碼不對', { badKey: true });
@@ -110,6 +111,7 @@ export async function onRequestPost(ctx) {
         if (body.action === 'news') return await news(DB);
         if (body.action === 'status') return await setStatus(DB, body);
         if (body.action === 'discount') return await setDiscount(DB, body);
+        if (body.action === 'pay') return await setPay(DB, body);
         if (body.action === 'edit') return await editItems(DB, body);
         if (body.action === 'today') return await setToday(DB, body);
         if (body.action === 'item') return await saveItem(DB, body);
@@ -148,8 +150,11 @@ async function ensureTable(DB) {
     DB.prepare('CREATE TABLE IF NOT EXISTS cafe_settings ("名稱" TEXT PRIMARY KEY, "內容" TEXT NOT NULL)'),
   ]);
   // 2026-12-29 加的欄位:折扣 = 折掉多少錢。「總額」一律是實收(已扣折扣),原價 = 總額 + 折扣
-  const col = await DB.prepare(`SELECT name FROM pragma_table_info('cafe_orders') WHERE name = '折扣'`).first();
-  if (!col) try { await DB.prepare('ALTER TABLE cafe_orders ADD COLUMN "折扣" INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
+  // 2026-12-31 加的:付款 = 現金／全支付、收款時間 = 收到錢的時間(每日對帳看這個,不看下單時間)
+  const cols = await DB.prepare(`SELECT name FROM pragma_table_info('cafe_orders')`).all(), had = (cols.results || []).map(c => c.name);
+  for (const [name, type] of [['折扣', 'INTEGER NOT NULL DEFAULT 0'], ['付款', 'TEXT'], ['收款時間', 'TEXT']]) {
+    if (!had.includes(name)) try { await DB.prepare(`ALTER TABLE cafe_orders ADD COLUMN "${name}" ${type}`).run(); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
+  }
   const has = await DB.prepare('SELECT id FROM cafe_items LIMIT 1').first();
   if (!has) {
     const now = tw();
@@ -181,9 +186,9 @@ async function getToday(DB) {
 
 // ---------- 前台 ----------
 
-async function menu(DB) {
+async function menu(DB, staff) {
   const rs = await DB.prepare('SELECT * FROM cafe_items WHERE "上架" = 1 AND "價格" IS NOT NULL ORDER BY "排序", id').all();
-  return json({ ok: true, items: (rs.results || []).map(itemOf), today: await getToday(DB), hours: HOURS, pre: { min: PRE_MIN_DAYS, max: PRE_MAX_DAYS, slot: SLOT_MIN }, now: tw() });
+  return json({ ok: true, items: (rs.results || []).map(itemOf).filter(i => staff || i.where !== 'staff'), today: await getToday(DB), hours: HOURS, pre: { min: PRE_MIN_DAYS, max: PRE_MAX_DAYS, slot: SLOT_MIN }, now: tw() });
 }
 
 // 某一天(YYYY-MM-DD)的取貨時段
@@ -198,7 +203,7 @@ function slotsOf(date) {
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
 // 把「哪個品項、規格、選項、幾份」變成訂單上的品項;供應中、售完、規格都在這裡檢查。客人送單和店員加品項共用
-async function buildLines(DB, lines, kind) {
+async function buildLines(DB, lines, kind, staff) {
   const bad = error => ({ error });
   // 價格一律以資料庫為準,不信前台送來的
   const ids = [...new Set(lines.map(l => Number(l.id)))];
@@ -210,6 +215,7 @@ async function buildLines(DB, lines, kind) {
   for (const l of lines) {
     const it = items.get(Number(l.id));
     if (!it || !it.on || it.price == null) return bad(`「${it ? it.name : '這個品項'}」目前沒有供應，請重新整理再點一次`);
+    if (it.where === 'staff' && !staff) return bad(`「${it.name}」請到櫃台購買`);
     if (shopNow && it.where === 'pre') return bad(`「${it.name}」要事先預訂喔`);
     if (!shopNow && it.where === 'shop') return bad(`「${it.name}」只能在店內點`);
     if (shopNow && SUPPLY.includes(it.cat)) {
@@ -271,7 +277,7 @@ async function create(DB, b, ip, later, staff) {
     order['取貨時間'] = `${date} ${time}`;
   }
 
-  const { error, out } = await buildLines(DB, lines, kind);
+  const { error, out } = await buildLines(DB, lines, kind, staff);
   if (error) return fail(error);
   const total = out.reduce((n, l) => n + l.price * l.qty, 0);
 
@@ -318,7 +324,7 @@ async function mine(DB, b) {
 const orderOf = r => ({
   id: r.id, no: r['單號'], kind: r['類型'], table: r['桌號'] || '', people: r['人數'] || 0, tail: r['後三碼'] || '',
   name: r['姓名'] || '', phone: r['電話'] || '', pickup: r['取貨時間'] || '', items: JSON.parse(r['品項'] || '[]'),
-  total: r['總額'], off: r['折扣'] || 0, note: r['備註'] || '', status: r['狀態'], at: r['建立時間'], updated: r['更新時間'],
+  total: r['總額'], off: r['折扣'] || 0, pay: r['付款'] || '', paid: r['收款時間'] || '', note: r['備註'] || '', status: r['狀態'], at: r['建立時間'], updated: r['更新時間'],
 });
 
 // 店員幫點餐用的當日通行碼:由後台密碼算出來,每天換,不用把密碼帶到前台網址
@@ -361,7 +367,7 @@ async function pushOff(DB, b) {
 async function history(DB, b) {
   const day = String(b.date || today());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail('日期不對');
-  const rs = await DB.prepare('SELECT * FROM cafe_orders WHERE ("建立時間" >= ?1 AND "建立時間" < ?2) OR ("取貨時間" >= ?1 AND "取貨時間" < ?2) ORDER BY id').bind(day, addDays(day, 1)).all();
+  const rs = await DB.prepare('SELECT * FROM cafe_orders WHERE ("建立時間" >= ?1 AND "建立時間" < ?2) OR ("取貨時間" >= ?1 AND "取貨時間" < ?2) OR ("收款時間" >= ?1 AND "收款時間" < ?2) ORDER BY id').bind(day, addDays(day, 1)).all();
   return json({ ok: true, date: day, orders: (rs.results || []).map(orderOf) });
 }
 
@@ -373,8 +379,23 @@ async function setStatus(DB, b) {
   if (![...FLOW[r['類型']], CANCELLED].includes(to)) return fail('沒有這個狀態');
   if (b.from && b.from !== r['狀態']) return fail(`這張單已經是「${r['狀態']}」了`, { order: orderOf(r) });
   const now = tw();
-  await DB.prepare('UPDATE cafe_orders SET "狀態" = ?, "更新時間" = ? WHERE id = ?').bind(to, now, r.id).run();
-  return json({ ok: true, order: orderOf({ ...r, '狀態': to, '更新時間': now }) });
+  // 從還沒收錢變成收過錢的那一下,記付款方式和收款時間
+  const paying = !r['收款時間'] && to !== CANCELLED && !UNPAID.includes(to);
+  if (paying && b.pay && !PAYS.includes(b.pay)) return fail('沒有這種付款方式');
+  const pay = paying ? b.pay || '' : r['付款'], paid = paying ? now : r['收款時間'];
+  await DB.prepare('UPDATE cafe_orders SET "狀態" = ?, "付款" = ?, "收款時間" = ?, "更新時間" = ? WHERE id = ?').bind(to, pay ?? null, paid ?? null, now, r.id).run();
+  return json({ ok: true, order: orderOf({ ...r, '狀態': to, '付款': pay, '收款時間': paid, '更新時間': now }) });
+}
+
+// 按錯付款方式時改回來(只有收過錢的單)
+const PAYS = ['現金', '全支付'];
+async function setPay(DB, b) {
+  if (!PAYS.includes(b.pay)) return fail('沒有這種付款方式');
+  const r = await DB.prepare('SELECT * FROM cafe_orders WHERE id = ?').bind(Number(b.id)).first();
+  if (!r) return fail('找不到這張單');
+  if (!r['收款時間']) return fail('這張單還沒收錢', { order: orderOf(r) });
+  await DB.prepare('UPDATE cafe_orders SET "付款" = ? WHERE id = ?').bind(b.pay, r.id).run();
+  return json({ ok: true, order: orderOf({ ...r, '付款': b.pay }) });
 }
 
 // 店員結帳時按的 9 折:整張單打折、四捨五入到元。只有還沒收錢的單可以改,重按是取消
@@ -403,7 +424,7 @@ async function editItems(DB, b) {
   const add = Array.isArray(b.add) ? b.add : [];
   if (left.length + add.length > MAX_LINES) return fail('品項太多了,請分兩張單');
   if (add.length) {
-    const { error, out } = await buildLines(DB, add, r['類型']);
+    const { error, out } = await buildLines(DB, add, r['類型'], true);
     if (error) return fail(error);
     left.push(...out);
   }

@@ -267,3 +267,20 @@ body.cafe-kds-on { overflow: hidden; }
 .chg-chips button[aria-pressed="true"] { border-color: #111; background: #111; color: #fff; }
 .chg-chips button:disabled { opacity: .35; cursor: not-allowed; }
 .chg-foot.stick { position: sticky; bottom: -20px; margin: 16px -22px -20px; padding: 12px 22px; background: var(--bg-card); border-top: 1px solid var(--border); }
+
+/* 沒有照片的商品 */
+.noimg { display: block; flex: none; background: #d9d9d5; }
+.cafe-cake .pick .noimg { width: 100%; aspect-ratio: 3/2; }
+.cafe-item .noimg { width: 60px; height: 40px; border-radius: 6px; }
+
+/* 付款方式:現金／全支付 */
+.cafe-order footer { flex-wrap: wrap; }
+.cafe-order footer .paybtns { display: flex; gap: 8px; width: 100%; }
+.cafe-order footer .paybtns .btn { flex: 1; justify-content: center; min-height: 46px; }
+.cafe-order footer .paybtns .p1, .kds-grid .cafe-order footer .paybtns .p1 { background: #1b56a8; color: #fff; }
+.cafe-order footer .paybtns ~ .btn { flex: 1; justify-content: center; }
+.cafe-order .pay .how { padding: 6px 10px; border: 1px solid var(--border); border-radius: 99px; background: #fff; color: var(--text); font: inherit; font-size: 14px; font-weight: 700; }
+.kds-grid .cafe-order .pay .how { font-size: 18px; }
+.cafe-sales small { color: var(--text-dim); font-size: 13px; }
+.cafe-day { max-width: 420px; margin-bottom: 14px; }
+.cafe-day .all td { font-weight: 700; border-top: 2px solid var(--text); }
