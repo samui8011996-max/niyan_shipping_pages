@@ -8,8 +8,7 @@
 .cafe-bar input { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: var(--text); font: inherit; }
 .cafe-sales { margin-left: auto; }
 .cafe-sales b, .cafe-bar b { font-size: 18px; }
-.cafe-tip { color: var(--text-dim); font-size: 14px; margin: 8px 0; }
-.cafe-tip b, .cafe-bar .warn, .cafe-item .warn { color: var(--cat-orange-num); }
+.cafe-bar .warn, .cafe-item .warn { color: var(--cat-orange-num); }
 .cafe-h { margin: 22px 0 10px; font-size: 16px; color: var(--text); }
 .cafe-h small { font-weight: 400; color: var(--text-dim); font-size: 13px; margin-left: 6px; }
 .cafe-empty { color: var(--text-mute); padding: 8px 0; }
@@ -137,7 +136,6 @@ body.cafe-kds-on { overflow: hidden; }
   .cafe-bar { gap: 8px; margin: 10px 0; }
   .cafe-bar .btn { padding: 9px 12px; font-size: 14px; }
   .cafe-sales { margin-left: 0; width: 100%; }
-  .cafe-tip { font-size: 13px; }
 
   /* 訂單卡 */
   .cafe-grid { grid-template-columns: 1fr; gap: 10px; }
@@ -216,7 +214,6 @@ body.cafe-kds-on { overflow: hidden; }
 #cafeSetDlg h3 small, #cafeChgDlg h3 small { font-size: 13px; font-weight: 400; color: var(--text-dim); margin-left: 6px; }
 #cafeSetDlg .set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 14px 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 #cafeSetDlg .set-row b { display: block; font-size: 16px; }
-#cafeSetDlg .set-row small { color: var(--text-dim); font-size: 13px; }
 #cafeSetDlg .set-row i { flex: none; position: relative; width: 52px; height: 30px; border-radius: 99px; background: #c9c9c5; transition: background .15s; }
 #cafeSetDlg .set-row i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
 #cafeSetDlg .set-row[aria-checked="true"] i { background: var(--success); }
@@ -283,4 +280,8 @@ body.cafe-kds-on { overflow: hidden; }
 .kds-grid .cafe-order .pay .how { font-size: 18px; }
 .cafe-sales small { color: var(--text-dim); font-size: 13px; }
 .cafe-day { max-width: 420px; margin-bottom: 14px; }
+.cafe-days { max-width: 640px; margin-bottom: 18px; }
+.cafe-log-t { margin: 18px 0 8px; font-size: 18px; color: var(--text); }
+.cafe-quick { gap: 8px; margin-bottom: 8px; }
+.cafe-range { gap: 8px; margin-top: 0; }
 .cafe-day .all td { font-weight: 700; border-top: 2px solid var(--text); }

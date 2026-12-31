@@ -132,12 +132,12 @@ function cafeSettings() {
   if (!dlg.open) dlg.showModal();
 }
 function renderSettings() {
-  const row = (name, tip, on, fn) => `<button type="button" class="set-row" role="switch" aria-checked="${on}" onclick="${fn}()"><span><b>${name}</b><small>${tip}</small></span><i></i></button>`;
+  const row = (name, on, fn) => `<button type="button" class="set-row" role="switch" aria-checked="${on}" onclick="${fn}()"><span><b>${name}</b></span><i></i></button>`;
   document.getElementById("cafeSetRows").innerHTML =
-    `<button type="button" class="set-row" onclick="this.closest('dialog').close();cafeOpenKds()"><span><b>出單畫面</b><small>全螢幕大字，新單會響，螢幕不會自己關</small></span><em>開啟 →</em></button>` +
-    `<button type="button" class="set-row" onclick="this.closest('dialog').close();cafeSwitch('qr')"><span><b>桌號 QR</b><small>列印貼在桌上的點餐 QR 碼</small></span><em>開啟 →</em></button>` +
-    row("新單通知", "有新訂單就跳通知，平板待機、沒開後台也會跳", cafePush, "cafePushToggle") +
-    (CAFE_ANDROID ? row("一鍵列印", "按「印明細」直接出紙，不用選印表機（要裝 RawBT）", cafeDirect(), "cafeDirectToggle") : "");
+    `<button type="button" class="set-row" onclick="this.closest('dialog').close();cafeOpenKds()"><span><b>出單畫面</b></span><em>開啟 →</em></button>` +
+    `<button type="button" class="set-row" onclick="this.closest('dialog').close();cafeSwitch('qr')"><span><b>桌號 QR</b></span><em>開啟 →</em></button>` +
+    row("新單通知", cafePush, "cafePushToggle") +
+    (CAFE_ANDROID ? row("一鍵列印", cafeDirect(), "cafeDirectToggle") : "");
 }
 
 // ----- 出單 -----
@@ -179,7 +179,7 @@ function cafeOrdersHtml() {
       <span class="cafe-sales">今天已收 <b>${cafeMoney(cafeSum(got))}</b> <small>${CAFE_PAYS.map(p => `${p} ${cafeMoney(cafeSum(got.filter(o => o.pay === p)))}`).join("・")}</small></span></div>
     <h3 class="cafe-h">店內進行中 <small>${shop.length} 張</small></h3>
     <div class="cafe-grid">${shop.map(o => cafeOrderCard(o)).join("") || `<p class="cafe-empty">目前沒有單</p>`}</div>
-    <h3 class="cafe-h">預訂 <small>${pre.length} 張未完成・「待確認」的要打電話給客人</small></h3>
+    <h3 class="cafe-h">預訂 <small>${pre.length} 張未完成</small></h3>
     <div class="cafe-grid">${pre.map(o => cafeOrderCard(o)).join("") || `<p class="cafe-empty">沒有預訂</p>`}</div>
     ${done.length ? `<details class="cafe-done"><summary>今天已完成 ${done.length} 張</summary><div class="cafe-grid">${done.map(o => cafeOrderCard(o)).join("")}</div></details>` : ""}`;
 }
@@ -242,7 +242,7 @@ function drawChange(err) {
     ${items.map((l, i) => row(l, qty[i], "cafeChgQty", i)).join("")}${add.map((l, i) => row(l, l.qty, "cafeAddQty", i, true)).join("")}
     <button type="button" class="chg-add" onclick="cafePick({})">＋ 加品項</button>
     <div class="chg-sum"><span>改完合計${off ? "（9 折後）" : ""}</span><b>${cafeMoney(total)}</b></div>
-    ${err ? `<div class="status error">${cafeEsc(err)}</div>` : full ? "" : `<div class="status">全部都不要的話，請回單子按「取消」</div>`}
+    ${err ? `<div class="status error">${cafeEsc(err)}</div>` : full ? "" : `<div class="status">整張不要請按單子上的「取消」</div>`}
     <div class="chg-foot"><button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">返回</button>
       <button type="button" class="btn btn-primary" ${same || !full ? "disabled" : ""} onclick="cafeChgSave(this)">儲存</button></div>`;
 }
@@ -481,7 +481,7 @@ function renderKds() {
   const shop = cafe.orders.filter(o => o.kind !== "pre" && !CAFE_DONE.includes(o.status)).sort((a, b) => a.id - b.id);
   const pre = cafe.orders.filter(o => o.kind === "pre" && (o.status === "待確認" || (o.status === "已確認" && o.pickup.slice(0, 10) === cafeToday())));
   document.getElementById("cafeKdsBody").innerHTML = `
-    <div class="kds-head"><b>隱倉 出單</b><span>${cafe.now.slice(11, 16)} 更新・每 8 秒自動檢查新單</span>
+    <div class="kds-head"><b>隱倉 出單</b><span>${cafe.now.slice(11, 16)} 更新</span>
       <button class="btn btn-secondary" onclick="loadCafe(true)">↻</button><button class="btn btn-secondary" onclick="cafeCloseKds()">關閉</button></div>
     <div class="kds-grid">${shop.map(o => cafeOrderCard(o, true)).join("") || `<p class="kds-empty">目前沒有單</p>`}</div>
     ${pre.length ? `<h3 class="kds-h">預訂(待確認／今天取貨)</h3><div class="kds-grid">${pre.map(o => cafeOrderCard(o, true)).join("")}</div>` : ""}`;
@@ -510,7 +510,7 @@ async function cafePushToggle() {
       const sub = await cafePushSub();
       if (sub) { await cafeCall({ action: "push-off", endpoint: sub.endpoint }); await sub.unsubscribe(); }
       cafePush = false;
-      setStatus("cafeSetMsg", "success", "✓ 這台不會再跳新單通知");
+      setStatus("cafeSetMsg", "success", "✓ 新單通知已關閉");
     } else {
       if (await Notification.requestPermission() !== "granted") return alert("通知被擋住了。\n請按網址左邊的圖示 → 權限 → 通知 → 允許，再按一次。");
       setStatus("cafeSetMsg", "loading", "開啟通知中…");
@@ -525,7 +525,7 @@ async function cafePushToggle() {
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cafeSub64(pub) });
       await cafeCall({ action: "push-on", sub, test: true });
       cafePush = true;
-      setStatus("cafeSetMsg", "success", "✓ 新單通知已開啟，應該會馬上跳一則測試通知");
+      setStatus("cafeSetMsg", "success", "✓ 新單通知已開啟");
     }
   } catch (e) { setStatus("cafeSetMsg", "error", "✗ " + e.message); }
   renderSettings();
@@ -545,8 +545,7 @@ function cafeCakesHtml() {
       ${on ? `<button type="button" class="btn btn-secondary sold-btn" onclick="cafeToggleSold(${i.id})">${sold ? "取消售完" : "售完"}</button>` : ""}
     </div>`;
   };
-  return `<p class="cafe-tip">點一下 = 有／沒有;有的再按「售完」。<b>改了馬上生效</b>。設定會一直保留,隔天不會自動變,要改請手動調。(只管店內點餐,預訂不受影響)</p>
-    ${CAFE_SUPPLY.map(cat => {
+  return `${CAFE_SUPPLY.map(cat => {
       const list = all.filter(i => i.cat === cat);
       if (!list.length) return "";
       const ids = list.map(i => i.id), offNow = ids.filter(id => t.off.includes(id));
@@ -556,8 +555,7 @@ function cafeCakesHtml() {
           <button class="btn btn-secondary" onclick="cafeSaveToday(${JSON.stringify(t.off.filter(id => !ids.includes(id)))},${JSON.stringify(t.sold.filter(id => !ids.includes(id)))})">${CAFE_CAT_NAME[cat]}全部都有</button>
           <button class="btn btn-secondary" onclick="cafeSaveToday(${JSON.stringify([...new Set([...t.off, ...ids])])},${JSON.stringify(t.sold.filter(id => !ids.includes(id)))})">${CAFE_CAT_NAME[cat]}全部沒有</button></div>
         <div class="cafe-cakes">${list.map(card).join("")}</div>`;
-    }).join("")}
-    <p class="cafe-tip">清單上沒有的新品請到「商品管理」新增,上架後預設就是有。</p>`;
+    }).join("")}`;
 }
 function cafeToggleCake(id) {
   const t = cafe.today;
@@ -581,8 +579,7 @@ async function cafeSaveToday(off, sold) {
 
 // ----- 商品管理 -----
 function cafeItemsHtml() {
-  return `<div class="cafe-bar"><button class="btn btn-primary" onclick="cafeEdit()">+ 新增品項</button>
-      <span class="cafe-tip">灰色 = 下架中(客人看不到)。還沒填價格的不能上架。</span></div>
+  return `<div class="cafe-bar"><button class="btn btn-primary" onclick="cafeEdit()">+ 新增品項</button></div>
     ${Object.keys(CAFE_CAT_NAME).map(cat => {
       const list = cafe.items.filter(i => i.cat === cat);
       if (!list.length) return "";
@@ -656,16 +653,15 @@ function cafeEdit(id) {
       <label class="wide">名稱<input name="name" maxlength="40" value="${cafeEsc(it.name)}" required></label>
       <label class="wide">英文名稱<input name="en" maxlength="80" value="${cafeEsc(it.en)}"></label>
       <label>價格<input name="price" inputmode="numeric" value="${it.price ?? ""}" placeholder="有規格的可不填"></label>
-      <label class="chk"><input type="checkbox" name="on" ${it.on ? "checked" : ""}> 上架(客人看得到)</label>
+      <label class="chk"><input type="checkbox" name="on" ${it.on ? "checked" : ""}> 上架</label>
       <fieldset class="wide"><legend>標記</legend>${CAFE_TAGS.map(t => `<label class="chk"><input type="checkbox" name="tag" value="${t}" ${it.tags.includes(t) ? "checked" : ""}> ${t}</label>`).join("")}
-        <input name="tagx" placeholder="其他(用逗號分開)" value="${cafeEsc(extra.join(","))}"></fieldset>
+        <input name="tagx" placeholder="其他，用逗號分開" value="${cafeEsc(extra.join(","))}"></fieldset>
       <label class="wide">說明<input name="desc" maxlength="120" value="${cafeEsc(it.desc)}" placeholder="例如:六吋・使用在地蜂農蜂蜜"></label>
-      <label>規格(一行一個,選填)<textarea name="sizes" rows="3" placeholder="一杯 110&#10;一壺 160 熱">${cafeEsc(cafeSizesText(it.sizes))}</textarea><small>最後面加字 = 選這規格時鎖住的選項</small></label>
-      <label>選項(一行一個,選填)<textarea name="opts" rows="3" placeholder="溫度:冰,熱&#10;甜度:半糖,全糖">${cafeEsc(cafeOptsText(it.opts))}</textarea><small>只有一個選擇的(例:溫度:冰)客人不用選</small></label>
+      <label>規格(一行一個,選填)<textarea name="sizes" rows="3" placeholder="一杯 110&#10;一壺 160 熱">${cafeEsc(cafeSizesText(it.sizes))}</textarea></label>
+      <label>選項(一行一個,選填)<textarea name="opts" rows="3" placeholder="溫度:冰,熱&#10;甜度:半糖,全糖">${cafeEsc(cafeOptsText(it.opts))}</textarea></label>
       <div class="wide photo"><img id="cafeEditImg" src="${cafeEsc(cafePhoto(it.photo))}" alt="" ${it.photo ? "" : "hidden"}>
         <label class="btn btn-secondary">上傳照片<input type="file" accept="image/*" hidden onchange="cafeUpload(this)"></label>
-        ${it.photo ? `<button type="button" class="btn btn-secondary" onclick="cafeEditing.photo='';document.getElementById('cafeEditImg').hidden=true">拿掉照片</button>` : ""}
-        <small>會自動縮小,建議橫的、3:2</small></div>
+        ${it.photo ? `<button type="button" class="btn btn-secondary" onclick="cafeEditing.photo='';document.getElementById('cafeEditImg').hidden=true">拿掉照片</button>` : ""}</div>
     </div>
     <p id="cafeEditErr" class="cafe-err" hidden></p>
     <div class="cafe-form-foot">
@@ -685,13 +681,13 @@ async function cafeEditSubmit(e) {
       sizes: cafeParseSizes(f.sizes.value), opts: cafeParseOpts(f.opts.value), on: f.on.checked };
     if (!item.name) throw new Error("請填名稱");
     if (item.price !== "" && !/^\d+$/.test(item.price)) throw new Error("價格只能填數字");
-    if (item.on && item.price === "" && !item.sizes.length) throw new Error("還沒填價格,不能上架(可以先取消勾選「上架」)");
+    if (item.on && item.price === "" && !item.sizes.length) throw new Error("還沒填價格，不能上架");
     if (await cafeSaveItem(item)) f.closest("dialog").close();
   } catch (ex) { err.textContent = ex.message; err.hidden = false; }
 }
 async function cafeDelete(id) {
   const it = cafe.items.find(i => i.id === id);
-  if (!confirm(`確定刪除「${it.name}」?\n(只是暫時不賣的話,用「下架」就好)`)) return;
+  if (!confirm(`確定刪除「${it.name}」?\n暫時不賣用「下架」就好`)) return;
   try { cafe.items = (await cafeCall({ action: "item-del", id })).items; document.getElementById("cafeEditDlg").close(); renderCafe(); }
   catch (e) { alert(e.message); }
 }
@@ -717,9 +713,7 @@ async function cafeUpload(input) {
 
 // ----- 桌號 QR -----
 function cafeQrHtml() {
-  return `<p class="cafe-tip">印出來貼在桌上。客人掃了直接進入「內用・第 N 桌」,不用自己填桌號。櫃台再印一張「外帶」的。</p>
-    <div class="cafe-bar"><label>桌號 <input id="cafeQrTables" value="${cafeEsc(localStorage.getItem("cafeQrTables") || "1-10")}" size="14"></label>
-      <span class="cafe-tip">例:1-10 或 1,2,3,A1</span>
+  return `<div class="cafe-bar"><label>桌號 <input id="cafeQrTables" value="${cafeEsc(localStorage.getItem("cafeQrTables") || "1-10")}" size="14" placeholder="1-10 或 1,2,A1"></label>
       <button class="btn btn-primary" onclick="cafePrintQr()">產生並列印</button></div>`;
 }
 function cafeTables(s) {
@@ -746,25 +740,38 @@ async function cafePrintQr() {
 }
 
 // ----- 營業紀錄 -----
-let cafeLog = null;
+let cafeLog = null, cafeLogAt = null;   // cafeLogAt = 畫面上選的起訖日(還沒按查詢也要記住,新單進來重畫才不會跳掉)
+const cafeDayAdd = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
+function cafeLogRanges() {
+  const t = cafeToday(), wd = (new Date(t).getUTCDay() + 6) % 7, m1 = t.slice(0, 8) + "01", pe = cafeDayAdd(m1, -1);   // 一週從週一開始
+  return [["今天", t, t], ["昨天", cafeDayAdd(t, -1), cafeDayAdd(t, -1)], ["本週", cafeDayAdd(t, -wd), t], ["本月", m1, t], ["上個月", pe.slice(0, 8) + "01", pe]];
+}
 function cafeLogHtml() {
-  const day = cafeLog?.date || cafeToday();
-  let body = `<p class="cafe-empty">選日期後按「查詢」</p>`;
+  const at = cafeLogAt || { from: cafeToday(), to: cafeToday() };
+  let body = `<p class="cafe-empty">請選日期</p>`;
   if (cafeLog) {
-    const ok = cafeLog.orders.filter(o => o.paid.slice(0, 10) === cafeLog.date && o.status !== "已取消");   // 這天真的收到錢的單
+    const { from, to } = cafeLog, many = from !== to, md = d => `${+d.slice(5, 7)}/${+d.slice(8)}(${"日一二三四五六"[new Date(d).getUTCDay()]})`;
+    const ok = cafeLog.orders.filter(o => o.paid && o.paid.slice(0, 10) >= from && o.paid.slice(0, 10) <= to && o.status !== "已取消");   // 這段時間真的收到錢的單
+    const days = many ? [...new Set(ok.map(o => o.paid.slice(0, 10)))].sort() : [];
+    const all = cafeLog.orders.slice(-100).reverse();   // 單子太多畫面會卡,只列最近 100 張(金額是全部都算)
     const sum = {};
     ok.forEach(o => o.items.forEach(l => { const k = l.name + (l.size ? `(${l.size})` : ""); sum[k] = sum[k] || { n: 0, $: 0 }; sum[k].n += l.qty; sum[k].$ += l.qty * l.price; }));
     const offs = ok.reduce((s, o) => s + (o.off || 0), 0);
     const by = k => cafeSum(ok.filter(o => (k === "pre") === (o.kind === "pre")));
     const pays = [...CAFE_PAYS, ""].map(p => [p || "未記錄", ok.filter(o => o.pay === p)]).filter(([p, l]) => l.length || p !== "未記錄");
-    body = `<table class="cafe-table cafe-day"><thead><tr><th>收款</th><th>張數</th><th>金額</th></tr></thead><tbody>${pays.map(([p, l]) => `<tr><td>${p}</td><td>${l.length}</td><td>${cafeMoney(cafeSum(l))}</td></tr>`).join("")}<tr class="all"><td>合計</td><td>${ok.length}</td><td>${cafeMoney(cafeSum(ok))}</td></tr></tbody></table>
-      <div class="cafe-bar"><span>店內 <b>${cafeMoney(by("shop"))}</b></span><span>預訂 <b>${cafeMoney(by("pre"))}</b></span><span>只算這天收到的錢,不含取消、還沒結帳的</span>${offs ? `<span>9 折共折 <b>${cafeMoney(offs)}</b>(上面是實收,下表是原價)</span>` : ""}</div>
-      <table class="cafe-table"><thead><tr><th>品項</th><th>數量</th><th>金額</th></tr></thead><tbody>${Object.entries(sum).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${cafeEsc(k)}</td><td>${v.n}</td><td>${cafeMoney(v.$)}</td></tr>`).join("") || `<tr><td colspan="3">沒有資料</td></tr>`}</tbody></table>
-      <details class="cafe-done"><summary>這天全部的單 ${cafeLog.orders.length} 張</summary><div class="cafe-grid">${cafeLog.orders.map(o => cafeOrderCard(o, true)).join("")}</div></details>`;
+    body = `<h3 class="cafe-log-t">${from.slice(0, 4)}/${md(from)}${many ? ` ～ ${to.slice(0, 4) === from.slice(0, 4) ? "" : to.slice(0, 4) + "/"}${md(to)}` : ""}</h3>
+      <table class="cafe-table cafe-day"><thead><tr><th>收款</th><th>張數</th><th>金額</th></tr></thead><tbody>${pays.map(([p, l]) => `<tr><td>${p}</td><td>${l.length}</td><td>${cafeMoney(cafeSum(l))}</td></tr>`).join("")}<tr class="all"><td>合計</td><td>${ok.length}</td><td>${cafeMoney(cafeSum(ok))}</td></tr></tbody></table>
+      <div class="cafe-bar"><span>店內 <b>${cafeMoney(by("shop"))}</b></span><span>預訂 <b>${cafeMoney(by("pre"))}</b></span>${offs ? `<span>9 折共折 <b>${cafeMoney(offs)}</b></span>` : ""}</div>
+      ${days.length ? `<table class="cafe-table cafe-days"><thead><tr><th>日期</th><th>張數</th>${pays.map(([p]) => `<th>${p}</th>`).join("")}<th>合計</th></tr></thead><tbody>${days.map(d => { const l = ok.filter(o => o.paid.slice(0, 10) === d); return `<tr><td>${md(d)}</td><td>${l.length}</td>${pays.map(([, q]) => `<td>${cafeMoney(cafeSum(q.filter(o => l.includes(o))))}</td>`).join("")}<td><b>${cafeMoney(cafeSum(l))}</b></td></tr>`; }).join("")}</tbody></table>` : ""}
+      <table class="cafe-table"><thead><tr><th>品項</th><th>數量</th><th>${offs ? "原價" : "金額"}</th></tr></thead><tbody>${Object.entries(sum).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${cafeEsc(k)}</td><td>${v.n}</td><td>${cafeMoney(v.$)}</td></tr>`).join("") || `<tr><td colspan="3">沒有資料</td></tr>`}</tbody></table>
+      <details class="cafe-done"><summary>全部單子 ${cafeLog.orders.length} 張${cafeLog.orders.length > 100 ? "，只列最近 100 張" : ""}</summary><div class="cafe-grid">${all.map(o => cafeOrderCard(o, true)).join("")}</div></details>`;
   }
-  return `<div class="cafe-bar"><input type="date" id="cafeLogDay" value="${day}"><button class="btn btn-secondary" onclick="cafeLoadLog()">查詢</button></div>${body}`;
+  return `<div class="cafe-bar cafe-quick">${cafeLogRanges().map(([n, f, t]) => `<button class="btn ${cafeLog && f === cafeLog.from && t === cafeLog.to ? "btn-primary" : "btn-secondary"}" onclick="cafeLoadLog('${f}','${t}')">${n}</button>`).join("")}</div>
+    <div class="cafe-bar cafe-range"><input type="date" id="cafeLogFrom" aria-label="從哪一天" value="${at.from}" onchange="cafeLogPick()"><span>到</span><input type="date" id="cafeLogTo" aria-label="到哪一天" value="${at.to}" onchange="cafeLogPick()"><button class="btn btn-secondary" onclick="cafeLoadLog()">查詢</button></div>${body}`;
 }
-async function cafeLoadLog() {
-  try { cafeLog = await cafeCall({ action: "history", date: document.getElementById("cafeLogDay").value }); renderCafe(); }
+function cafeLogPick() { cafeLogAt = { from: document.getElementById("cafeLogFrom").value, to: document.getElementById("cafeLogTo").value }; }
+async function cafeLoadLog(from, to) {
+  if (from) cafeLogAt = { from, to }; else cafeLogPick();
+  try { cafeLog = await cafeCall({ action: "history", ...cafeLogAt }); cafeLogAt = { from: cafeLog.from, to: cafeLog.to }; renderCafe(); }
   catch (e) { setStatus("cafeStatus", "error", "✗ " + e.message); }
 }

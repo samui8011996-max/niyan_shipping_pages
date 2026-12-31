@@ -56,7 +56,7 @@
     .yc-hide-m { display: none; }
   }
 </style>
-<link rel="stylesheet" href="cafe-admin.css?v=1231e">
+<link rel="stylesheet" href="cafe-admin.css?v=1231g">
 </head>
 <body>
 <div class="wrap">
@@ -75,11 +75,11 @@
         <div id="cafePills" class="fmt-pills"></div>
         <button class="btn btn-secondary" onclick="loadCafe(false)" title="重新整理">↻<span class="yc-hide-m"> 重新整理</span></button>
       </div>
-      <div id="cafeStatus" class="status">第一次要輸入密碼（跟農場訂單同一組）</div>
+      <div id="cafeStatus" class="status">請輸入密碼</div>
       <div id="cafeBody"></div>
     </section>
     <dialog id="cafeChgDlg"></dialog>
-    <dialog id="cafeSetDlg"><h3>設定 <small>只影響這台裝置</small></h3><div id="cafeSetRows"></div><div id="cafeSetMsg" class="status"></div>
+    <dialog id="cafeSetDlg"><h3>設定</h3><div id="cafeSetRows"></div><div id="cafeSetMsg" class="status"></div>
       <form method="dialog"><button class="btn btn-primary">關閉</button></form></dialog>
     <dialog id="cafeEditDlg"><form onsubmit="cafeEditSubmit(event)"></form></dialog>
   </div>
@@ -87,7 +87,7 @@
   <span id="cafeCount" style="display:none"></span>
 </div>
 <script src="ui-utils.js"></script>
-<script src="cafe-admin.js?v=1231f"></script>
+<script src="cafe-admin.js?v=1231g"></script>
 <script>loadCafe(false).then(cafePushInit);</script>
 </body>
 </html>

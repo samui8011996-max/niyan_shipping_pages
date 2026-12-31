@@ -365,10 +365,12 @@ async function pushOff(DB, b) {
 }
 
 async function history(DB, b) {
-  const day = String(b.date || today());
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail('日期不對');
-  const rs = await DB.prepare('SELECT * FROM cafe_orders WHERE ("建立時間" >= ?1 AND "建立時間" < ?2) OR ("取貨時間" >= ?1 AND "取貨時間" < ?2) OR ("收款時間" >= ?1 AND "收款時間" < ?2) ORDER BY id').bind(day, addDays(day, 1)).all();
-  return json({ ok: true, date: day, orders: (rs.results || []).map(orderOf) });
+  let from = String(b.from || b.date || today()), to = String(b.to || from);
+  if (![from, to].every(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)))) return fail('日期不對');
+  if (from > to) [from, to] = [to, from];
+  if (to > addDays(from, 366)) return fail('一次最多查一年');
+  const rs = await DB.prepare('SELECT * FROM cafe_orders WHERE ("建立時間" >= ?1 AND "建立時間" < ?2) OR ("取貨時間" >= ?1 AND "取貨時間" < ?2) OR ("收款時間" >= ?1 AND "收款時間" < ?2) ORDER BY id').bind(from, addDays(to, 1)).all();
+  return json({ ok: true, date: from, from, to, orders: (rs.results || []).map(orderOf) });
 }
 
 // from = 畫面上看到的狀態,對不起來(別台已經按過)就不改
