@@ -149,6 +149,10 @@ const cafeWho = o => o.kind === "dine" ? `第 ${cafeEsc(o.table)} 桌・${o.peop
 const cafePickup = p => { if (!p) return ""; const d = new Date(p.slice(0, 10) + "T00:00:00Z"); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${"日一二三四五六"[d.getUTCDay()]}) ${p.slice(11)}`; };
 const cafeUnpaid = o => ["待結帳", "待確認", "已確認"].includes(o.status);   // 還沒收錢,可以按 9 折
 const cafeSpec = l => [l.size, ...(l.opts || [])].filter(Boolean).join("・");
+// 組合的內容(六吋禮盒):寫在品項的「說明」,格式「六吋綜合乳酪蛋糕:A×2、B×2」,冒號後面用頓號分開
+const cafeSetOf = it => it?.cat === "gift" && /[:\uff1a]/.test(it.desc) ? it.desc.replace(/^[^:\uff1a]*[:\uff1a]/, "").split("、").map(s => s.trim()).filter(Boolean) : [];
+const cafeSubs = l => [cafeSpec(l), ...cafeSetOf(cafe.items.find(i => i.id === l.id))].filter(Boolean);   // 品名下面的小字,一行一個
+const cafeSubHtml = l => { const s = cafeSubs(l); return s.length ? `<small>${s.map(cafeEsc).join("<br>")}</small>` : ""; };
 
 function cafeOrderCard(o, big) {
   const next = CAFE_NEXT[o.status];
@@ -157,7 +161,7 @@ function cafeOrderCard(o, big) {
     <header><span class="no">${cafeEsc(o.no)}</span><span class="kind">${CAFE_KIND_NAME[o.kind]}</span><span class="who">${cafeWho(o)}</span>
       <span class="st">${cafeEsc(o.status)}</span></header>
     ${o.kind === "pre" ? `<div class="pk">取貨 <b>${cafePickup(o.pickup)}</b></div>` : ""}
-    <ul class="its">${o.items.map(l => `<li><span class="q">${l.qty}</span><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span></li>`).join("")}</ul>
+    <ul class="its">${o.items.map(l => `<li><span class="q">${l.qty}</span><span class="n">${cafeEsc(l.name)}${cafeSubHtml(l)}</span><span class="p">${cafeMoney(l.price * l.qty)}${l.qty > 1 ? `<small>單價 ${cafeMoney(l.price)}</small>` : ""}</span></li>`).join("")}</ul>
     ${o.note ? `<div class="note">備註:${cafeEsc(o.note)}</div>` : ""}
     <div class="pay"><div><span class="tt">${o.off ? `<s>${cafeMoney(o.total + o.off)}</s> ` : ""}${cafeMoney(o.total)}</span><span class="at">${o.at.slice(5, 16)}</span></div>
       ${cafeUnpaid(o) ? `<span class="acts"><button type="button" class="chg" title="刪掉不要的、改數量、加品項" onclick="cafeChange(${o.id})">改品項</button><select class="disc${o.off ? " on" : ""}" aria-label="折扣" onchange="cafeDiscount(${o.id}, this.value)"><option value="">${o.off ? "不打折" : "折扣"}</option>${CAFE_OFFS.map(([v, name]) => `<option value="${v}" ${o.off ? "selected" : ""}>${name}</option>`).join("")}</select></span>` : `<span class="acts">${o.off ? "<em>9 折</em>" : ""}${o.paid && o.status !== "已取消" ? `<select class="how" aria-label="付款方式" title="按錯可以改" onchange="cafeSetPay(${o.id}, this.value)">${o.pay ? "" : "<option value=''>未記錄</option>"}${CAFE_PAYS.map(p => `<option ${p === o.pay ? "selected" : ""}>${p}</option>`).join("")}</select>` : ""}</span>`}</div>
@@ -275,7 +279,7 @@ function drawPickItem() {
   if (!it) {
     const list = cafe.items.filter(cafeCanAdd);
     dlg.innerHTML = `<h3>加品項 <small>${cafeEsc(cafeChg.title)}</small></h3>
-      ${Object.keys(CAFE_CAT_NAME).map(cat => { const l = list.filter(i => i.cat === cat); return l.length ? `<h4 class="chg-cat">${CAFE_CAT_NAME[cat]}</h4><div class="chg-menu">${l.map(i => `<button type="button" ${cafeSoldNow(i) ? "disabled" : ""} onclick="cafePickItem(${i.id})"><b>${cafeEsc(i.name)}</b><small>${cafeSoldNow(i) ? "售完" : cafeMoney(i.price) + (i.sizes.length > 1 ? " 起" : "")}</small></button>`).join("")}</div>` : ""; }).join("") || `<div class="status">目前沒有可以加的品項</div>`}
+      ${Object.keys(CAFE_CAT_NAME).map(cat => { const l = list.filter(i => i.cat === cat); return l.length ? `<h4 class="chg-cat">${CAFE_CAT_NAME[cat]}</h4><div class="chg-menu">${l.map(i => `<button type="button" ${cafeSoldNow(i) ? "disabled" : ""} onclick="cafePickItem(${i.id})"><b>${cafeEsc(i.name)}</b><small>${cafeSoldNow(i) ? "售完" : cafeMoney(i.price) + (i.sizes.length > 1 ? " 起" : "")}</small>${cafeSetOf(i).length ? `<small>${cafeSetOf(i).map(cafeEsc).join("<br>")}</small>` : ""}</button>`).join("")}</div>` : ""; }).join("") || `<div class="status">目前沒有可以加的品項</div>`}
       <div class="chg-foot stick"><button type="button" class="btn btn-secondary" onclick="cafePick(null)">← 返回</button></div>`;
     return;
   }
@@ -318,7 +322,7 @@ function cafeReceiptHtml(o) {
     ${o.kind === "take" ? row("手機後三碼", cafeEsc(o.tail)) : ""}
     ${o.kind === "pre" ? row("取貨", cafePickup(o.pickup)) + row("姓名", cafeEsc(o.name)) + row("電話", cafeEsc(o.phone)) : ""}
     ${row("下單時間", cafeEsc(o.at.slice(5, 16)))}
-    <div class="its">${o.items.map(l => `<div class="it"><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span><span class="q">×${l.qty}</span><span class="p">${cafeMoney(l.price * l.qty)}</span></div>`).join("")}</div>
+    <div class="its">${o.items.map(l => `<div class="it"><span class="n">${cafeEsc(l.name)}</span><span class="q">×${l.qty}</span><span class="p">${cafeMoney(l.price * l.qty)}</span>${cafeSubHtml(l)}</div>`).join("")}</div>
     ${o.note ? `<div class="memo">備註：${cafeEsc(o.note)}</div>` : ""}
     ${o.off ? `<div class="kv offs"><span>小計</span><b>${cafeMoney(o.total + o.off)}</b></div><div class="kv"><span>9 折優惠</span><b>-${cafeMoney(o.off)}</b></div>` : ""}
     <div class="sum"><span>合計 ${n} 項</span><b>${cafeMoney(o.total)}</b></div>
@@ -366,7 +370,7 @@ function cafeReceiptCanvas(o) {
       const qx = R - Math.max(10.5 * MM, c.measureText(price).width) - MM, max = qx - c.measureText(qty).width - MM - L;   // 金額長就往左讓
       put(price, R, 5.4 * MM, "right"); put(qty, qx, 5.4 * MM, "right"); c.textAlign = "left";
       for (const t of wrap(l.name, max)) { put(t, L, 5.4 * MM); y += 5.4 * MM; }
-      if (cafeSpec(l)) { font(9.5); for (const t of wrap(cafeSpec(l), max)) { put(t, L, 4.8 * MM); y += 4.8 * MM; } }
+      for (const sub of cafeSubs(l)) { font(9.5); for (const t of wrap(sub, R - L)) { put(t, L, 4.8 * MM); y += 4.8 * MM; } }
       y += 1.2 * MM; line(.3, true);
     }
     if (o.note) {
@@ -586,7 +590,7 @@ function cafeItemsHtml() {
       return `<h3 class="cafe-h">${CAFE_CAT_NAME[cat]} <small>${list.length}</small></h3><div class="cafe-items">${list.map((i, k) => `
         <div class="cafe-item${i.on ? "" : " off"}">
           ${cafeImg(i.photo)}
-          <div class="tx"><b>${cafeEsc(i.name)}</b><small>${i.price == null ? '<span class="warn">未定價</span>' : cafeMoney(i.price) + (i.sizes.length > 1 ? " 起" : "")}・${CAFE_WHERE_NAME[i.where]}${i.tags.length ? "・" + i.tags.map(cafeEsc).join("、") : ""}</small></div>
+          <div class="tx"><b>${cafeEsc(i.name)}</b><small>${i.price == null ? '<span class="warn">未定價</span>' : cafeMoney(i.price) + (i.sizes.length > 1 ? " 起" : "")}・${CAFE_WHERE_NAME[i.where]}${i.tags.length ? "・" + i.tags.map(cafeEsc).join("、") : ""}</small>${cafeSetOf(i).length ? `<small class="set">${cafeEsc(cafeSetOf(i).join("、"))}</small>` : ""}</div>
           <div class="ops">
             <button class="btn btn-secondary" title="往上" ${k ? "" : "disabled"} onclick="cafeMove(${i.id},-1)">↑</button>
             <button class="btn btn-secondary" title="往下" ${k < list.length - 1 ? "" : "disabled"} onclick="cafeMove(${i.id},1)">↓</button>

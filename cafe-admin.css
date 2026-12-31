@@ -40,6 +40,8 @@
 .cafe-order .its { list-style: none; margin: 10px 0 0; padding: 0; }
 .cafe-order .its li { display: flex; gap: 10px; padding: 4px 0; border-top: 1px dashed var(--border); font-size: 17px; font-weight: 700; line-height: 1.4; }
 .cafe-order .its .q { min-width: 28px; text-align: center; border-radius: 6px; background: var(--bg-input); }
+.cafe-order .its .n { flex: 1; min-width: 0; }
+.cafe-order .its .p { flex: none; text-align: right; }
 .cafe-order .its small { display: block; font-size: 13px; font-weight: 400; color: var(--text-dim); }
 .cafe-order .note { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--cat-orange-bg); color: var(--cat-orange-text); font-size: 14px; }
 /* 金額列(折扣在這裡),跟下面的操作按鈕分開 */
@@ -80,6 +82,7 @@
 .cafe-item .tx { flex: 1; min-width: 0; }
 .cafe-item .tx b { display: block; color: var(--text); }
 .cafe-item .tx small { color: var(--text-dim); }
+.cafe-item .tx .set { display: block; }
 .cafe-item .ops { display: flex; gap: 6px; flex: none; }
 .cafe-item .ops .btn { width: auto; padding: 6px 10px; font-size: 13px; }
 
@@ -190,9 +193,9 @@ body.cafe-kds-on { overflow: hidden; }
 #cafeReceipt .kv span { flex: none; }
 #cafeReceipt .kv b { text-align: right; }
 #cafeReceipt .its { margin-top: 2mm; border-top: .3mm dashed #000; }
-#cafeReceipt .it { display: flex; gap: 1mm; padding: 1.2mm 0; border-bottom: .3mm dashed #000; font-weight: 700; break-inside: avoid; }
+#cafeReceipt .it { display: flex; flex-wrap: wrap; gap: 0 1mm; padding: 1.2mm 0; border-bottom: .3mm dashed #000; font-weight: 700; break-inside: avoid; }
 #cafeReceipt .it .n { flex: 1; min-width: 0; }
-#cafeReceipt .it small { display: block; font-size: 9.5pt; font-weight: 500; }
+#cafeReceipt .it small { flex: 0 0 100%; font-size: 9.5pt; font-weight: 500; }
 #cafeReceipt .it .q, #cafeReceipt .it .p { flex: none; text-align: right; }
 #cafeReceipt .it .p { min-width: 10.5mm; }
 #cafeReceipt .memo { margin-top: 2mm; padding: 1.5mm 2mm; border: .4mm solid #000; font-weight: 700; }
