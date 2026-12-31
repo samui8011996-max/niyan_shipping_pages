@@ -93,13 +93,9 @@ function cafeDing(fresh) {
       o.connect(g).connect(ctx.destination); o.start(t0 + d); o.stop(t0 + d + .55);
     });
   } catch (e) {}
-  const pre = fresh.filter(o => o.kind === "pre").length;
   const old = document.title.replace(/^【.*?】/, "");
   document.title = `【隱倉新單 ${fresh.length}】` + old;
   setTimeout(() => { document.title = document.title.replace(/^【隱倉新單 \d+】/, ""); }, 15000);
-  if (!cafeKds && window.Notification?.permission === "granted") {
-    try { new Notification("隱倉咖啡新訂單", { body: fresh.map(o => `${o.no} ${CAFE_KIND_NAME[o.kind]} ${cafeMoney(o.total)}`).join("\n") + (pre ? "\n(有預訂單,要打電話確認)" : "") }); } catch (e) {}
-  }
 }
 
 // ---------- 畫面 ----------
@@ -122,6 +118,24 @@ function renderCafe() {
   if (cafeKds) renderKds();
 }
 
+// 幫客人點餐:開前台的店員模式(同一套菜單),同一個分頁切過去,那邊有「返回後台」
+function cafeHelpOrder() {
+  location.href = `${CAFE_SITE}cafe.html?staff=1&m=dine${cafe?.staff ? `#s=${cafe.staff}` : ""}`;
+}
+
+// ----- 設定(右上角齒輪):都是「這台裝置」自己的開關 -----
+function cafeSettings() {
+  renderSettings();
+  const dlg = document.getElementById("cafeSetDlg");
+  if (!dlg.open) dlg.showModal();
+}
+function renderSettings() {
+  const row = (name, tip, on, fn) => `<button type="button" class="set-row" role="switch" aria-checked="${on}" onclick="${fn}()"><span><b>${name}</b><small>${tip}</small></span><i></i></button>`;
+  document.getElementById("cafeSetRows").innerHTML =
+    row("新單通知", "有新訂單就跳通知，平板待機、沒開後台也會跳", cafePush, "cafePushToggle") +
+    (CAFE_ANDROID ? row("一鍵列印", "按「印明細」直接出紙，不用選印表機（要裝 RawBT）", cafeDirect(), "cafeDirectToggle") : "");
+}
+
 // ----- 出單 -----
 const cafeWho = o => o.kind === "dine" ? `第 ${cafeEsc(o.table)} 桌・${o.people} 位` : o.kind === "take" ? `外帶・後三碼 <b>${cafeEsc(o.tail)}</b>` : `${cafeEsc(o.name)}　<a href="tel:${cafeEsc(o.phone)}">${cafeEsc(o.phone)}</a>`;
 const cafePickup = p => { if (!p) return ""; const d = new Date(p.slice(0, 10) + "T00:00:00Z"); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${"日一二三四五六"[d.getUTCDay()]}) ${p.slice(11)}`; };
@@ -138,7 +152,7 @@ function cafeOrderCard(o, big) {
     <ul class="its">${o.items.map(l => `<li><span class="q">${l.qty}</span><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span></li>`).join("")}</ul>
     ${o.note ? `<div class="note">備註:${cafeEsc(o.note)}</div>` : ""}
     <div class="pay"><div><span class="tt">${o.off ? `<s>${cafeMoney(o.total + o.off)}</s> ` : ""}${cafeMoney(o.total)}</span><span class="at">${o.at.slice(5, 16)}</span></div>
-      ${cafeUnpaid(o) ? `<button type="button" class="disc${o.off ? " on" : ""}" aria-pressed="${!!o.off}" title="${o.off ? "再按一次取消 9 折" : "整張單打 9 折"}" onclick="cafeDiscount(${o.id})">${o.off ? "9 折 ✕" : "打 9 折"}</button>` : o.off ? "<em>9 折</em>" : ""}</div>
+      ${cafeUnpaid(o) ? `<span class="acts"><button type="button" class="chg" title="客人不要某一項,直接刪掉或改數量" onclick="cafeChange(${o.id})">改品項</button><select class="disc${o.off ? " on" : ""}" aria-label="折扣" onchange="cafeDiscount(${o.id}, this.value)"><option value="">${o.off ? "不打折" : "折扣"}</option>${CAFE_OFFS.map(([v, name]) => `<option value="${v}" ${o.off ? "selected" : ""}>${name}</option>`).join("")}</select></span>` : o.off ? "<em>9 折</em>" : ""}</div>
     <footer>
       ${next ? `<button class="btn btn-primary" onclick="cafeSetStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
       <button class="btn btn-secondary print" onclick="cafePrint(${o.id})">印明細</button>
@@ -154,8 +168,6 @@ function cafeOrdersHtml() {
   const sales = os.filter(o => o.at.slice(0, 10) === cafeToday() && o.kind !== "pre" && !["待結帳", "已取消"].includes(o.status)).reduce((s, o) => s + o.total, 0);
   return `<div class="cafe-bar">
       <button class="btn btn-primary" onclick="cafeOpenKds()">開啟出單畫面(全螢幕・新單會響)</button>
-      <button class="btn btn-secondary" onclick="cafeAskNotify()">開啟桌面通知</button>
-      ${CAFE_ANDROID ? `<button class="btn btn-secondary" onclick="cafeDirectToggle()">一鍵列印：${cafeDirect() ? "開" : "關"}</button>` : ""}
       <span class="cafe-sales">今天店內已結帳 <b>${cafeMoney(sales)}</b></span></div>
     <h3 class="cafe-h">店內進行中 <small>${shop.length} 張</small></h3>
     <div class="cafe-grid">${shop.map(o => cafeOrderCard(o)).join("") || `<p class="cafe-empty">目前沒有單</p>`}</div>
@@ -178,13 +190,51 @@ async function cafeSetStatus(id, to) {
   renderCafe();
 }
 
-async function cafeDiscount(id) {
+// 折扣選單。目前只有 9 折;之後要加別的折數,這裡和 functions/cafe.js 的 setDiscount、editItems、明細上的「9 折優惠」要一起改
+const CAFE_OFFS = [["9", "9 折"]];
+async function cafeDiscount(id, v) {
   const o = cafe.orders.find(x => x.id === id) || cafeLog?.orders.find(x => x.id === id);
   if (!o || o.busy) return;
-  o.busy = true;   // 連點兩下不要變成打折又取消
-  try { Object.assign(o, (await cafeCall({ action: "discount", id, on: !o.off })).order); }
+  o.busy = true;   // 還在存的時候不重複送
+  try { Object.assign(o, (await cafeCall({ action: "discount", id, on: !!v })).order); }
   catch (e) { if (e.data?.order) Object.assign(o, e.data.order); alert(e.message); }
   o.busy = false;
+  renderCafe();
+}
+
+// ----- 改品項(還沒收錢的單):刪掉或改數量,按「儲存」才會真的改 -----
+let cafeChg = null;   // { id, was, qty }
+function cafeChange(id) {
+  const o = cafe.orders.find(x => x.id === id) || cafeLog?.orders.find(x => x.id === id);
+  if (!o) return;
+  cafeChg = { id, items: o.items, off: !!o.off, title: `${o.no} ${CAFE_KIND_NAME[o.kind]}`, qty: o.items.map(l => l.qty) };
+  drawChange();
+  document.getElementById("cafeChgDlg").showModal();
+}
+function cafeChgQty(i, q) { cafeChg.qty[i] = Math.min(20, Math.max(0, q)); drawChange(); }
+function drawChange(err) {
+  const { items, qty, off, title } = cafeChg, full = items.reduce((s, l, i) => s + l.price * qty[i], 0), total = off ? Math.round(full * 9 / 10) : full;
+  const same = items.every((l, i) => l.qty === qty[i]);
+  document.getElementById("cafeChgDlg").innerHTML = `<h3>改品項 <small>${cafeEsc(title)}</small></h3>
+    ${items.map((l, i) => `<div class="chg-row${qty[i] ? "" : " gone"}"><span class="n">${cafeEsc(l.name)}<small>${[cafeEsc(cafeSpec(l)), cafeMoney(l.price)].filter(Boolean).join("・")}</small></span>
+      ${qty[i] ? `<span class="step"><button type="button" aria-label="少一份" ${qty[i] < 2 ? "disabled" : ""} onclick="cafeChgQty(${i},${qty[i] - 1})">−</button><b>${qty[i]}</b><button type="button" aria-label="多一份" onclick="cafeChgQty(${i},${qty[i] + 1})">+</button></span>
+      <button type="button" class="del" onclick="cafeChgQty(${i},0)">刪除</button>` : `<button type="button" class="undo" onclick="cafeChgQty(${i},${l.qty})">復原</button>`}</div>`).join("")}
+    <div class="chg-sum"><span>改完合計${off ? "（9 折後）" : ""}</span><b>${cafeMoney(total)}</b></div>
+    ${err ? `<div class="status error">${cafeEsc(err)}</div>` : full ? "" : `<div class="status">全部都不要的話，請回單子按「取消」</div>`}
+    <div class="chg-foot"><button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">不改了</button>
+      <button type="button" class="btn btn-primary" ${same || !full ? "disabled" : ""} onclick="cafeChgSave(this)">儲存</button></div>`;
+}
+async function cafeChgSave(btn) {
+  btn.disabled = true;
+  const { id, items, qty } = cafeChg;
+  const put = o => [...cafe.orders, ...(cafeLog?.orders || [])].filter(x => x.id === id).forEach(x => Object.assign(x, o));
+  try {
+    put((await cafeCall({ action: "edit", id, was: items.map(l => l.qty), qty })).order);
+    document.getElementById("cafeChgDlg").close();
+  } catch (e) {
+    if (e.data?.order) { const o = e.data.order; put(o); cafeChg = { ...cafeChg, items: o.items, off: !!o.off, qty: o.items.map(l => l.qty) }; }
+    drawChange(e.message);
+  }
   renderCafe();
 }
 
@@ -295,12 +345,12 @@ function cafeSharePdf(o) {
 }
 // 安卓平板:明細轉成點陣圖直接交給 RawBT 這個 App 印,不跳列印設定(網頁自己不能略過列印畫面)。
 // 網址格式照 RawBT 作者的範例 github.com/402d/rawbt.402d.ru;內容是出單機指令(ESC/POS)。
-// 平板的 Chrome 預設「電腦版網站」時 UA 沒有 Android,要另外看 Linux + 觸控。每台裝置可在「出單」頁開關。
+// 平板的 Chrome 預設「電腦版網站」時 UA 沒有 Android,要另外看 Linux + 觸控。每台裝置可在齒輪(設定)開關。
 const CAFE_ANDROID = /Android/.test(navigator.userAgent) || (/Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
 const cafeDirect = () => CAFE_ANDROID && localStorage.getItem("cafe_direct_print") !== "off";
 function cafeDirectToggle() {
   localStorage.setItem("cafe_direct_print", cafeDirect() ? "off" : "on");
-  renderCafe();
+  renderSettings();
 }
 function cafeRawBytes(o) {
   const src = cafeReceiptCanvas(o), W = CAFE_PAPER * 8, H = Math.round(src.height * W / src.width), B = W / 8;
@@ -371,10 +421,49 @@ function renderKds() {
     <div class="kds-grid">${shop.map(o => cafeOrderCard(o, true)).join("") || `<p class="kds-empty">目前沒有單</p>`}</div>
     ${pre.length ? `<h3 class="kds-h">預訂(待確認／今天取貨)</h3><div class="kds-grid">${pre.map(o => cafeOrderCard(o, true)).join("")}</div>` : ""}`;
 }
-async function cafeAskNotify() {
-  if (!window.Notification) return alert("這個瀏覽器不支援桌面通知");
-  const p = await Notification.requestPermission();
-  alert(p === "granted" ? "已開啟,這個分頁開著時有新單會跳通知" : "瀏覽器沒有允許通知");
+// 新單通知(推播):開了之後平板鎖著、後台沒開也會跳。接收在 yincang-sw.js,發送在 functions/_push.js
+let cafePush = false;
+const CAFE_PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const cafeSub64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+async function cafePushSub() {
+  const reg = await navigator.serviceWorker.getRegistration("/yincang");
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function cafePushInit() {   // 開後台時:這台之前開過就重新登記一次
+  if (!CAFE_PUSH_OK || !cafeKey()) return;
+  try {
+    const sub = await cafePushSub();
+    if (!sub || Notification.permission !== "granted") return;
+    await cafeCall({ action: "push-on", sub });
+    cafePush = true; renderSettings();
+  } catch (e) { console.warn("新單通知:", e.message); }
+}
+async function cafePushToggle() {
+  if (!CAFE_PUSH_OK) return alert("這個瀏覽器不支援新單通知，請用 Chrome 開");
+  try {
+    if (cafePush) {
+      const sub = await cafePushSub();
+      if (sub) { await cafeCall({ action: "push-off", endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      cafePush = false;
+      setStatus("cafeSetMsg", "success", "✓ 這台不會再跳新單通知");
+    } else {
+      if (await Notification.requestPermission() !== "granted") return alert("通知被擋住了。\n請按網址左邊的圖示 → 權限 → 通知 → 允許，再按一次。");
+      setStatus("cafeSetMsg", "loading", "開啟通知中…");
+      const { pub } = await cafeCall({ action: "push-key" });
+      await navigator.serviceWorker.register("/yincang-sw.js", { scope: "/yincang" });
+      const reg = await new Promise((ok, no) => {   // 等到真的啟用才能訂閱
+        const t0 = Date.now(), look = async () => { const r = await navigator.serviceWorker.getRegistration("/yincang"); r?.active ? ok(r) : Date.now() - t0 > 10000 ? no(new Error("通知啟動逾時，請再按一次")) : setTimeout(look, 100); };
+        look();
+      });
+      const old = await reg.pushManager.getSubscription();
+      if (old) await old.unsubscribe();
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cafeSub64(pub) });
+      await cafeCall({ action: "push-on", sub, test: true });
+      cafePush = true;
+      setStatus("cafeSetMsg", "success", "✓ 新單通知已開啟，應該會馬上跳一則測試通知");
+    }
+  } catch (e) { setStatus("cafeSetMsg", "error", "✗ " + e.message); }
+  renderSettings();
 }
 
 // ----- 今日供應(蛋糕、披薩、飲品) -----

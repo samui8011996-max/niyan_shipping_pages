@@ -208,3 +208,45 @@ body.cafe-kds-on { overflow: hidden; }
   body:has(> #cafeReceipt) { background: #fff; overflow: visible; }
   #cafeReceipt { position: static; }
 }
+
+/* ----- 設定(齒輪) ----- */
+#cafeSetDlg, #cafeChgDlg { position: fixed; inset: 0; margin: auto; width: min(460px, 94vw); height: fit-content; box-sizing: border-box; border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; background: var(--bg-card); color: var(--text); }
+#cafeSetDlg::backdrop, #cafeChgDlg::backdrop { background: rgba(0,0,0,.6); }
+#cafeSetDlg h3, #cafeChgDlg h3 { margin: 0 0 6px; }
+#cafeSetDlg h3 small, #cafeChgDlg h3 small { font-size: 13px; font-weight: 400; color: var(--text-dim); margin-left: 6px; }
+#cafeSetDlg .set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 14px 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#cafeSetDlg .set-row b { display: block; font-size: 16px; }
+#cafeSetDlg .set-row small { color: var(--text-dim); font-size: 13px; }
+#cafeSetDlg .set-row i { flex: none; position: relative; width: 52px; height: 30px; border-radius: 99px; background: #c9c9c5; transition: background .15s; }
+#cafeSetDlg .set-row i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+#cafeSetDlg .set-row[aria-checked="true"] i { background: var(--success); }
+#cafeSetDlg .set-row[aria-checked="true"] i::after { transform: translateX(22px); }
+#cafeSetDlg .status:empty { display: none; }
+#cafeSetDlg form { margin-top: 16px; text-align: right; }
+
+/* ----- 改品項 ----- */
+.cafe-order .pay .acts { flex: none; display: flex; justify-content: flex-end; gap: 8px; }
+.cafe-order .pay .chg { flex: none; padding: 7px 14px; border: 1.5px solid var(--border); border-radius: 99px; background: #fff; color: var(--text); font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.cafe-order .pay .chg:hover { border-color: var(--text); }
+.kds-grid .cafe-order .pay .chg { padding: 12px 20px; font-size: 18px; }
+#cafeChgDlg { width: min(560px, 94vw); max-height: 92vh; overflow: auto; }
+.chg-row { display: flex; align-items: center; gap: 12px; min-height: 68px; border-bottom: 1px solid var(--border); }
+.chg-row .n { flex: 1; min-width: 0; font-weight: 700; line-height: 1.4; }
+.chg-row .n small { display: block; font-weight: 400; font-size: 13px; color: var(--text-dim); }
+.chg-row.gone .n { text-decoration: line-through; color: var(--text-mute); }
+.chg-row .step { flex: none; display: flex; align-items: center; border: 1.5px solid var(--border); border-radius: 99px; }
+.chg-row .step button { width: 42px; height: 42px; border: 0; background: none; color: var(--text); font-size: 20px; cursor: pointer; }
+.chg-row .step button:disabled { opacity: .25; }
+.chg-row .step b { min-width: 24px; text-align: center; }
+.chg-row .del, .chg-row .undo { flex: none; height: 44px; padding: 0 16px; border: 1.5px solid #c62828; border-radius: 10px; background: #fff; color: #c62828; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.chg-row .undo { border-color: var(--border); color: var(--text); }
+.chg-sum { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 0 0; }
+.chg-sum b { font-size: 24px; }
+.chg-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+@media (max-width: 480px) { .chg-row { gap: 8px; } .chg-row .step button { width: 34px; } .chg-row .del, .chg-row .undo { padding: 0 11px; } }
+
+/* 折扣下拉選單 */
+.cafe-order .pay select.disc { appearance: none; -webkit-appearance: none; padding-right: 32px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23c62828' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 13px center / 11px; }
+.cafe-order .pay select.disc.on { background: #c62828 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 13px center / 11px; }
+.cafe-order .pay select.disc option { background: #fff; color: #111; }
+.kds-grid .cafe-order .pay select.disc { padding-right: 40px; }

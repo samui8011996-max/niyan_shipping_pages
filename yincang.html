@@ -22,9 +22,9 @@
   .yc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 14px; }
   .yc-head img { width: 44px; height: 44px; border-radius: 10px; }
   .yc-head h1 { margin: 0; font-size: 22px; letter-spacing: .12em; }
-  .yc-head nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
-  .yc-head nav a { color: var(--text-dim); text-decoration: none; }
-  .yc-head nav a:hover { color: var(--text); text-decoration: underline; }
+  .yc-head nav { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+  .yc-head nav .btn { min-height: 44px; }
+  .yc-head nav .gear { padding: 0 11px; }
   .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
   .farm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
   .btn { border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: all .15s; text-decoration: none; }
@@ -56,7 +56,7 @@
     .yc-hide-m { display: none; }
   }
 </style>
-<link rel="stylesheet" href="cafe-admin.css?v=1230c">
+<link rel="stylesheet" href="cafe-admin.css?v=1231b">
 </head>
 <body>
 <div class="wrap">
@@ -64,7 +64,8 @@
     <img src="logos/yincang.png" alt="">
     <h1>隱倉咖啡 後台</h1>
     <nav>
-      <a href="https://hihifarmhoulong.com/cafe.html?m=take" target="_blank" rel="noopener">客人點餐頁 ↗</a>
+      <button class="btn btn-secondary" onclick="cafeHelpOrder()">幫客人點餐</button>
+      <button class="btn btn-secondary gear" onclick="cafeSettings()" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 7.18 19.7l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.3 7.18l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.21l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"/></svg></button>
     </nav>
   </header>
 
@@ -77,13 +78,16 @@
       <div id="cafeStatus" class="status">第一次要輸入密碼（跟農場訂單同一組）</div>
       <div id="cafeBody"></div>
     </section>
+    <dialog id="cafeChgDlg"></dialog>
+    <dialog id="cafeSetDlg"><h3>設定 <small>只影響這台裝置</small></h3><div id="cafeSetRows"></div><div id="cafeSetMsg" class="status"></div>
+      <form method="dialog"><button class="btn btn-primary">關閉</button></form></dialog>
     <dialog id="cafeEditDlg"><form onsubmit="cafeEditSubmit(event)"></form></dialog>
   </div>
   <div id="cafeKds" class="cafe-kds" hidden><div id="cafeKdsBody"></div></div>
   <span id="cafeCount" style="display:none"></span>
 </div>
 <script src="ui-utils.js"></script>
-<script src="cafe-admin.js?v=1231a"></script>
-<script>loadCafe(false);</script>
+<script src="cafe-admin.js?v=1231b"></script>
+<script>loadCafe(false).then(cafePushInit);</script>
 </body>
 </html>
