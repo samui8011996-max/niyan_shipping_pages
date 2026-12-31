@@ -1207,7 +1207,7 @@ async function handleGetGameLeads(env, body) {
   }
   // 同一把密碼順便帶排行榜(game_scores：每個 email 每款遊戲只留最高分)；表還沒建也不擋名單
   const scores = {};
-  for (const g of ['xmas', 'catch']) {
+  for (const g of ['xmas']) {
     try {
       const b = await env.GAME_DB.prepare(
         'SELECT player_id AS email, score, updated_at FROM game_scores WHERE game = ?1 ORDER BY score DESC, updated_at ASC LIMIT 200'
@@ -1216,6 +1216,18 @@ async function handleGetGameLeads(env, body) {
     } catch (e) {
       scores[g] = [];
     }
+  }
+  // 新年數羊：sheep_daily 每天每個信箱一筆，取每個信箱 2027/1/1(正式開跑)以後的最高分，同分先達到的在前
+  // 算法和遊戲裡的活動排行榜一致(niyan_Game functions/api/sheep.js)，前 3 名就是得獎的人
+  try {
+    const b = await env.GAME_DB.prepare(
+      `SELECT email, score, MIN(updated_at) AS updated_at FROM sheep_daily d
+       WHERE d.day >= '2027-01-01' AND score = (SELECT MAX(score) FROM sheep_daily x WHERE x.email = d.email AND x.day >= '2027-01-01')
+       GROUP BY email ORDER BY score DESC, updated_at ASC LIMIT 200`
+    ).all();
+    scores.sheep = b.results || [];
+  } catch (e) {
+    scores.sheep = [];
   }
   return json({ ok: true, leads: rs.results || [], scores });
 }
