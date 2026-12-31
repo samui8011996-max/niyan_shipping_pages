@@ -155,6 +155,7 @@ function cafeOrdersHtml() {
   return `<div class="cafe-bar">
       <button class="btn btn-primary" onclick="cafeOpenKds()">開啟出單畫面(全螢幕・新單會響)</button>
       <button class="btn btn-secondary" onclick="cafeAskNotify()">開啟桌面通知</button>
+      ${CAFE_ANDROID ? `<button class="btn btn-secondary" onclick="cafeDirectToggle()">一鍵列印：${cafeDirect() ? "開" : "關"}</button>` : ""}
       <span class="cafe-sales">今天店內已結帳 <b>${cafeMoney(sales)}</b></span></div>
     <h3 class="cafe-h">店內進行中 <small>${shop.length} 張</small></h3>
     <div class="cafe-grid">${shop.map(o => cafeOrderCard(o)).join("") || `<p class="cafe-empty">目前沒有單</p>`}</div>
@@ -188,7 +189,7 @@ async function cafeDiscount(id) {
 }
 
 // ----- 印明細(隱倉專用出單機:紙 58mm、可印 48mm = 384 點,沒有切刀用手撕) -----
-// 尺寸在三個地方要一起改:這裡、cafeReceiptCanvas(iPhone 的 PDF)、cafe-admin.css 的 #cafeReceipt
+// 尺寸在三個地方要一起改:這裡、cafeReceiptCanvas(iPhone 的 PDF、安卓一鍵列印)、cafe-admin.css 的 #cafeReceipt
 const CAFE_PAPER = 48;
 // 直接印這一頁(列印時只留 #cafeReceipt),不開新視窗,全螢幕出單畫面也能印。
 // 紙張高度照內容量出來,印完就切,不會拖一長條白紙。
@@ -292,10 +293,39 @@ function cafeSharePdf(o) {
   if (!navigator.canShare?.({ files: [f] })) return open();
   navigator.share({ files: [f] }).catch(e => { if (e.name !== "AbortError") open(); });   // AbortError = 使用者自己關掉
 }
+// 安卓平板:明細轉成點陣圖直接交給 RawBT 這個 App 印,不跳列印設定(網頁自己不能略過列印畫面)。
+// 網址格式照 RawBT 作者的範例 github.com/402d/rawbt.402d.ru;內容是出單機指令(ESC/POS)。
+// 平板的 Chrome 預設「電腦版網站」時 UA 沒有 Android,要另外看 Linux + 觸控。每台裝置可在「出單」頁開關。
+const CAFE_ANDROID = /Android/.test(navigator.userAgent) || (/Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
+const cafeDirect = () => CAFE_ANDROID && localStorage.getItem("cafe_direct_print") !== "off";
+function cafeDirectToggle() {
+  localStorage.setItem("cafe_direct_print", cafeDirect() ? "off" : "on");
+  renderCafe();
+}
+function cafeRawBytes(o) {
+  const src = cafeReceiptCanvas(o), W = CAFE_PAPER * 8, H = Math.round(src.height * W / src.width), B = W / 8;
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const c = cv.getContext("2d"); c.imageSmoothingQuality = "high"; c.drawImage(src, 0, 0, W, H);
+  const px = c.getImageData(0, 0, W, H).data, bits = new Uint8Array(B * H);
+  let last = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4] < 160) { bits[y * B + (x >> 3)] |= 128 >> (x & 7); last = y; }
+  const out = [27, 64];   // 重設
+  for (let y = 0; y <= last; y += 128) {   // 分段送,一次太長小台出單機會吃不下
+    const n = Math.min(128, last + 1 - y);
+    out.push(29, 118, 48, 0, B, 0, n, 0, ...bits.subarray(y * B, (y + n) * B));
+  }
+  out.push(27, 74, 104);   // 走紙 13mm 到撕紙的地方
+  return out;
+}
+function cafeRawPrint(o) {
+  const b64 = btoa(cafeRawBytes(o).map(n => String.fromCharCode(n)).join(""));
+  location.href = `intent:base64,${b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`;
+}
 function cafePrint(id) {
   const o = cafe.orders.find(x => x.id === id) || cafeLog?.orders.find(x => x.id === id);
   if (!o) return;
   if (CAFE_IOS) return cafeSharePdf(o);
+  if (cafeDirect()) return cafeRawPrint(o);
   let el = document.getElementById("cafeReceipt"), page = document.getElementById("cafeReceiptPage");
   if (!el) {
     el = document.createElement("div"); el.id = "cafeReceipt"; el.setAttribute("aria-hidden", "true"); document.body.append(el);
