@@ -169,13 +169,19 @@ function cafeOrderCard(o, big) {
     </footer></article>`;
 }
 
+// 開「全支付商店後台」App(官方沒有公開直達訂單頁的連結,只能開 App)。直接開不起來會到商店頁按「開啟」;電腦沒有這個 App 就不放按鈕
+const cafePxLink = () => {
+  const url = CAFE_ANDROID ? "intent://open#Intent;package=com.pxpayplus.merchant;S.browser_fallback_url=" + encodeURIComponent("https://play.google.com/store/apps/details?id=com.pxpayplus.merchant") + ";end"
+    : /iPhone|iPad/.test(navigator.userAgent) ? "https://apps.apple.com/tw/app/id1620313383" : "";
+  return url ? `<a class="btn btn-secondary" href="${url}">全支付訂單</a>` : "";
+};
 function cafeOrdersHtml() {
   const os = cafe.orders;
   const shop = os.filter(o => o.kind !== "pre" && !CAFE_DONE.includes(o.status)).sort((a, b) => a.id - b.id);
   const pre = os.filter(o => o.kind === "pre" && !CAFE_DONE.includes(o.status)).sort((a, b) => a.pickup.localeCompare(b.pickup));
   const done = os.filter(o => o.at.slice(0, 10) === cafeToday() && CAFE_DONE.includes(o.status) && o.kind !== "pre");
   const got = os.filter(o => o.paid.slice(0, 10) === cafeToday() && o.status !== "已取消");
-  return `<div class="cafe-bar">
+  return `<div class="cafe-bar">${cafePxLink()}
       <span class="cafe-sales">今天已收 <b>${cafeMoney(cafeSum(got))}</b> <small>${CAFE_PAYS.map(p => `${p} ${cafeMoney(cafeSum(got.filter(o => o.pay === p)))}`).join("・")}</small></span></div>
     <h3 class="cafe-h">店內進行中 <small>${shop.length} 張</small></h3>
     <div class="cafe-grid">${shop.map(o => cafeOrderCard(o)).join("") || `<p class="cafe-empty">目前沒有單</p>`}</div>
