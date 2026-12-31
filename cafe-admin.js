@@ -243,7 +243,7 @@ function drawChange(err) {
     <button type="button" class="chg-add" onclick="cafePick({})">＋ 加品項</button>
     <div class="chg-sum"><span>改完合計${off ? "（9 折後）" : ""}</span><b>${cafeMoney(total)}</b></div>
     ${err ? `<div class="status error">${cafeEsc(err)}</div>` : full ? "" : `<div class="status">全部都不要的話，請回單子按「取消」</div>`}
-    <div class="chg-foot"><button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">不改了</button>
+    <div class="chg-foot"><button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">返回</button>
       <button type="button" class="btn btn-primary" ${same || !full ? "disabled" : ""} onclick="cafeChgSave(this)">儲存</button></div>`;
 }
 // 挑品項:先選哪一樣,有規格／選項的再選(規則跟客人點餐頁一樣)。只列這種單現在點得到的
