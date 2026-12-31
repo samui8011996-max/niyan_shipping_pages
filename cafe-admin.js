@@ -369,6 +369,7 @@ function cafeReceiptCanvas(o) {
       const price = cafeMoney(l.price * l.qty), qty = `×${l.qty}`;
       const qx = R - Math.max(10.5 * MM, c.measureText(price).width) - MM, max = qx - c.measureText(qty).width - MM - L;   // 金額長就往左讓
       put(price, R, 5.4 * MM, "right"); put(qty, qx, 5.4 * MM, "right"); c.textAlign = "left";
+      font(10, 700);   // 品名小一點,「招牌經典組合 1」才排得進一行
       for (const t of wrap(l.name, max)) { put(t, L, 5.4 * MM); y += 5.4 * MM; }
       for (const sub of cafeSubs(l)) { font(9.5); for (const t of wrap(sub, R - L)) { put(t, L, 4.8 * MM); y += 4.8 * MM; } }
       y += 1.2 * MM; line(.3, true);
