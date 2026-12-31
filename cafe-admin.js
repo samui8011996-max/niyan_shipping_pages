@@ -153,7 +153,7 @@ function cafeOrderCard(o, big) {
     <ul class="its">${o.items.map(l => `<li><span class="q">${l.qty}</span><span class="n">${cafeEsc(l.name)}${cafeSpec(l) ? `<small>${cafeEsc(cafeSpec(l))}</small>` : ""}</span></li>`).join("")}</ul>
     ${o.note ? `<div class="note">備註:${cafeEsc(o.note)}</div>` : ""}
     <div class="pay"><div><span class="tt">${o.off ? `<s>${cafeMoney(o.total + o.off)}</s> ` : ""}${cafeMoney(o.total)}</span><span class="at">${o.at.slice(5, 16)}</span></div>
-      ${cafeUnpaid(o) ? `<span class="acts"><button type="button" class="chg" title="客人不要某一項,直接刪掉或改數量" onclick="cafeChange(${o.id})">改品項</button><select class="disc${o.off ? " on" : ""}" aria-label="折扣" onchange="cafeDiscount(${o.id}, this.value)"><option value="">${o.off ? "不打折" : "折扣"}</option>${CAFE_OFFS.map(([v, name]) => `<option value="${v}" ${o.off ? "selected" : ""}>${name}</option>`).join("")}</select></span>` : o.off ? "<em>9 折</em>" : ""}</div>
+      ${cafeUnpaid(o) ? `<span class="acts"><button type="button" class="chg" title="刪掉不要的、改數量、加品項" onclick="cafeChange(${o.id})">改品項</button><select class="disc${o.off ? " on" : ""}" aria-label="折扣" onchange="cafeDiscount(${o.id}, this.value)"><option value="">${o.off ? "不打折" : "折扣"}</option>${CAFE_OFFS.map(([v, name]) => `<option value="${v}" ${o.off ? "selected" : ""}>${name}</option>`).join("")}</select></span>` : o.off ? "<em>9 折</em>" : ""}</div>
     <footer>
       ${next ? `<button class="btn btn-primary" onclick="cafeSetStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ""}
       <button class="btn btn-secondary print" onclick="cafePrint(${o.id})">印明細</button>
@@ -202,34 +202,82 @@ async function cafeDiscount(id, v) {
   renderCafe();
 }
 
-// ----- 改品項(還沒收錢的單):刪掉或改數量,按「儲存」才會真的改 -----
-let cafeChg = null;   // { id, was, qty }
+// ----- 改品項(還沒收錢的單):刪掉、改數量、加品項,按「儲存」才會真的改 -----
+let cafeChg = null;   // { id, kind, items 原本的, qty 改後數量, add 新加的, pick 正在挑的 }
 function cafeChange(id) {
   const o = cafe.orders.find(x => x.id === id) || cafeLog?.orders.find(x => x.id === id);
   if (!o) return;
-  cafeChg = { id, items: o.items, off: !!o.off, title: `${o.no} ${CAFE_KIND_NAME[o.kind]}`, qty: o.items.map(l => l.qty) };
+  cafeChg = { id, kind: o.kind, items: o.items, off: !!o.off, title: `${o.no} ${CAFE_KIND_NAME[o.kind]}`, qty: o.items.map(l => l.qty), add: [], pick: null };
   drawChange();
   document.getElementById("cafeChgDlg").showModal();
 }
 function cafeChgQty(i, q) { cafeChg.qty[i] = Math.min(20, Math.max(0, q)); drawChange(); }
+function cafeAddQty(i, q) { if (q < 1) cafeChg.add.splice(i, 1); else cafeChg.add[i].qty = Math.min(20, q); drawChange(); }
 function drawChange(err) {
-  const { items, qty, off, title } = cafeChg, full = items.reduce((s, l, i) => s + l.price * qty[i], 0), total = off ? Math.round(full * 9 / 10) : full;
-  const same = items.every((l, i) => l.qty === qty[i]);
+  if (cafeChg.pick) return drawPickItem();
+  const { items, qty, add, off, title } = cafeChg;
+  const full = items.reduce((s, l, i) => s + l.price * qty[i], 0) + add.reduce((s, l) => s + l.price * l.qty, 0), total = off ? Math.round(full * 9 / 10) : full;
+  const same = !add.length && items.every((l, i) => l.qty === qty[i]);
+  const row = (l, q, fn, i, isNew) => `<div class="chg-row${q ? "" : " gone"}"><span class="n">${isNew ? "<em>新加</em>" : ""}${cafeEsc(l.name)}<small>${[cafeEsc(cafeSpec(l)), cafeMoney(l.price)].filter(Boolean).join("・")}</small></span>
+      ${q ? `<span class="step"><button type="button" aria-label="少一份" ${q < 2 ? "disabled" : ""} onclick="${fn}(${i},${q - 1})">−</button><b>${q}</b><button type="button" aria-label="多一份" onclick="${fn}(${i},${q + 1})">+</button></span>
+      <button type="button" class="del" onclick="${fn}(${i},0)">刪除</button>` : `<button type="button" class="undo" onclick="${fn}(${i},${l.qty})">復原</button>`}</div>`;
   document.getElementById("cafeChgDlg").innerHTML = `<h3>改品項 <small>${cafeEsc(title)}</small></h3>
-    ${items.map((l, i) => `<div class="chg-row${qty[i] ? "" : " gone"}"><span class="n">${cafeEsc(l.name)}<small>${[cafeEsc(cafeSpec(l)), cafeMoney(l.price)].filter(Boolean).join("・")}</small></span>
-      ${qty[i] ? `<span class="step"><button type="button" aria-label="少一份" ${qty[i] < 2 ? "disabled" : ""} onclick="cafeChgQty(${i},${qty[i] - 1})">−</button><b>${qty[i]}</b><button type="button" aria-label="多一份" onclick="cafeChgQty(${i},${qty[i] + 1})">+</button></span>
-      <button type="button" class="del" onclick="cafeChgQty(${i},0)">刪除</button>` : `<button type="button" class="undo" onclick="cafeChgQty(${i},${l.qty})">復原</button>`}</div>`).join("")}
+    ${items.map((l, i) => row(l, qty[i], "cafeChgQty", i)).join("")}${add.map((l, i) => row(l, l.qty, "cafeAddQty", i, true)).join("")}
+    <button type="button" class="chg-add" onclick="cafePick({})">＋ 加品項</button>
     <div class="chg-sum"><span>改完合計${off ? "（9 折後）" : ""}</span><b>${cafeMoney(total)}</b></div>
     ${err ? `<div class="status error">${cafeEsc(err)}</div>` : full ? "" : `<div class="status">全部都不要的話，請回單子按「取消」</div>`}
     <div class="chg-foot"><button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">不改了</button>
       <button type="button" class="btn btn-primary" ${same || !full ? "disabled" : ""} onclick="cafeChgSave(this)">儲存</button></div>`;
 }
+// 挑品項:先選哪一樣,有規格／選項的再選(規則跟客人點餐頁一樣)。只列這種單現在點得到的
+function cafePick(p) { cafeChg.pick = p; drawChange(); document.getElementById("cafeChgDlg").scrollTop = 0; }
+const cafeCanAdd = i => i.on && i.price != null && (cafeChg.kind === "pre" ? i.where !== "shop" : i.where !== "pre" && (!CAFE_SUPPLY.includes(i.cat) || cafe.today.ids.includes(i.id)));
+const cafeSoldNow = i => cafeChg.kind !== "pre" && CAFE_SUPPLY.includes(i.cat) && cafe.today.sold.includes(i.id);
+function cafePickItem(id) {
+  const it = cafe.items.find(i => i.id === id), opts = {};
+  for (const o of it.opts) if (o.c.length === 1) opts[o.n] = o.c[0];
+  cafeChg.pick = { it, size: it.sizes[0]?.n || "", opts };
+  if (it.sizes.length < 2 && it.opts.every(o => opts[o.n])) return cafePickAdd();   // 沒東西要選就直接加
+  cafePick(cafeChg.pick);
+}
+function cafePickSet(k, i, j) {
+  const p = cafeChg.pick;
+  if (k === "size") p.size = p.it.sizes[i].n; else p.opts[p.it.opts[i].n] = p.it.opts[i].c[j];
+  drawChange();
+}
+function cafePickAdd() {
+  const { it, size, opts } = cafeChg.pick, s = it.sizes.find(x => x.n === size);
+  const l = { id: it.id, name: it.name, size, opts: it.opts.map(o => opts[o.n]), price: s ? s.p : it.price, qty: 1, send: opts };
+  const same = x => x.id === l.id && (x.size || "") === size && x.price === l.price && (x.opts || []).join() === l.opts.join();
+  const i = cafeChg.items.findIndex(same), a = cafeChg.add.find(same);   // 單子上已經有一樣的就加一份,不另外多一行
+  if (i >= 0 && cafeChg.qty[i] < 20) cafeChg.qty[i]++; else if (a) a.qty = Math.min(20, a.qty + 1); else cafeChg.add.push(l);
+  cafePick(null);
+}
+function drawPickItem() {
+  const { it, size, opts } = cafeChg.pick, dlg = document.getElementById("cafeChgDlg");
+  if (!it) {
+    const list = cafe.items.filter(cafeCanAdd);
+    dlg.innerHTML = `<h3>加品項 <small>${cafeEsc(cafeChg.title)}</small></h3>
+      ${Object.keys(CAFE_CAT_NAME).map(cat => { const l = list.filter(i => i.cat === cat); return l.length ? `<h4 class="chg-cat">${CAFE_CAT_NAME[cat]}</h4><div class="chg-menu">${l.map(i => `<button type="button" ${cafeSoldNow(i) ? "disabled" : ""} onclick="cafePickItem(${i.id})"><b>${cafeEsc(i.name)}</b><small>${cafeSoldNow(i) ? "售完" : cafeMoney(i.price) + (i.sizes.length > 1 ? " 起" : "")}</small></button>`).join("")}</div>` : ""; }).join("") || `<div class="status">目前沒有可以加的品項</div>`}
+      <div class="chg-foot stick"><button type="button" class="btn btn-secondary" onclick="cafePick(null)">← 返回</button></div>`;
+    return;
+  }
+  const forced = it.sizes.find(s => s.n === size)?.f || [];   // 規格鎖住的選項(例:一壺只有熱的)
+  for (const o of it.opts) { const f = forced.find(c => o.c.includes(c)); if (f) opts[o.n] = f; }
+  const miss = it.opts.filter(o => !o.c.includes(opts[o.n])).map(o => o.n);
+  const chip = (on, lock, fn, name) => `<button type="button" aria-pressed="${on}" ${lock ? "disabled" : ""} onclick="${fn}">${name}</button>`;
+  dlg.innerHTML = `<h3>${cafeEsc(it.name)}</h3>
+    ${it.sizes.length ? `<h4 class="chg-cat">規格</h4><div class="chg-chips">${it.sizes.map((s, i) => chip(s.n === size, false, `cafePickSet('size',${i})`, `${cafeEsc(s.n)} ${cafeMoney(s.p)}`)).join("")}</div>` : ""}
+    ${it.opts.map((o, i) => `<h4 class="chg-cat">${cafeEsc(o.n)}</h4><div class="chg-chips">${o.c.map((c, j) => chip(opts[o.n] === c, forced.some(f => o.c.includes(f)) && !forced.includes(c), `cafePickSet('opt',${i},${j})`, cafeEsc(c))).join("")}</div>`).join("")}
+    <div class="chg-foot"><button type="button" class="btn btn-secondary" onclick="cafePick({})">← 返回</button>
+      <button type="button" class="btn btn-primary" ${miss.length ? "disabled" : ""} onclick="cafePickAdd()">${miss.length ? `請選${cafeEsc(miss.join("、"))}` : "加入"}</button></div>`;
+}
 async function cafeChgSave(btn) {
   btn.disabled = true;
-  const { id, items, qty } = cafeChg;
+  const { id, items, qty, add } = cafeChg;
   const put = o => [...cafe.orders, ...(cafeLog?.orders || [])].filter(x => x.id === id).forEach(x => Object.assign(x, o));
   try {
-    put((await cafeCall({ action: "edit", id, was: items.map(l => l.qty), qty })).order);
+    put((await cafeCall({ action: "edit", id, was: items.map(l => l.qty), qty, add: add.map(l => ({ id: l.id, size: l.size, opts: l.send, qty: l.qty })) })).order);
     document.getElementById("cafeChgDlg").close();
   } catch (e) {
     if (e.data?.order) { const o = e.data.order; put(o); cafeChg = { ...cafeChg, items: o.items, off: !!o.off, qty: o.items.map(l => l.qty) }; }

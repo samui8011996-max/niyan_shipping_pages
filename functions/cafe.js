@@ -197,6 +197,46 @@ function slotsOf(date) {
 }
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
+// 把「哪個品項、規格、選項、幾份」變成訂單上的品項;供應中、售完、規格都在這裡檢查。客人送單和店員加品項共用
+async function buildLines(DB, lines, kind) {
+  const bad = error => ({ error });
+  // 價格一律以資料庫為準,不信前台送來的
+  const ids = [...new Set(lines.map(l => Number(l.id)))];
+  const rs = await DB.prepare(`SELECT * FROM cafe_items WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+  const items = new Map((rs.results || []).map(r => [r.id, itemOf(r)]));
+  const shopNow = kind !== 'pre';
+  const t = shopNow ? await getToday(DB) : null;
+  const out = [];
+  for (const l of lines) {
+    const it = items.get(Number(l.id));
+    if (!it || !it.on || it.price == null) return bad(`「${it ? it.name : '這個品項'}」目前沒有供應，請重新整理再點一次`);
+    if (shopNow && it.where === 'pre') return bad(`「${it.name}」要事先預訂喔`);
+    if (!shopNow && it.where === 'shop') return bad(`「${it.name}」只能在店內點`);
+    if (shopNow && SUPPLY.includes(it.cat)) {
+      if (!t.ids.includes(it.id)) return bad(`今天沒有「${it.name}」，請重新整理看最新菜單`);
+      if (t.sold.includes(it.id)) return bad(`「${it.name}」今天賣完了`);
+    }
+    const qty = Math.floor(Number(l.qty));
+    if (!(qty >= 1 && qty <= MAX_QTY)) return bad(`「${it.name}」數量不對`);
+    let price = it.price, size = '', forced = [];
+    if (it.sizes.length) {
+      const s = it.sizes.find(x => x.n === l.size);
+      if (!s) return bad(`請選「${it.name}」的規格`);
+      price = s.p; size = s.n; forced = s.f || [];
+    }
+    // 規格可以鎖住選項(例:一壺只有熱的)
+    const opts = [];
+    for (const o of it.opts) {
+      const fixed = forced.find(c => o.c.includes(c));
+      const v = fixed || (o.c.length === 1 ? o.c[0] : l.opts?.[o.n]);
+      if (!o.c.includes(v)) return bad(`請選「${it.name}」的${o.n}`);
+      opts.push(v);
+    }
+    out.push({ id: it.id, name: it.name, size, opts, qty, price });
+  }
+  return { out };
+}
+
 async function create(DB, b, ip, later, staff) {
   if (staff) ip = '';   // 店員幫點:不算進洗單限制,也不吃掉店裡 Wi-Fi 客人的額度
   const kind = b.kind;
@@ -231,42 +271,9 @@ async function create(DB, b, ip, later, staff) {
     order['取貨時間'] = `${date} ${time}`;
   }
 
-  // 價格一律以資料庫為準,不信前台送來的
-  const ids = [...new Set(lines.map(l => Number(l.id)))];
-  const rs = await DB.prepare(`SELECT * FROM cafe_items WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
-  const items = new Map((rs.results || []).map(r => [r.id, itemOf(r)]));
-  const shopNow = kind !== 'pre';
-  const t = shopNow ? await getToday(DB) : null;
-  const out = [];
-  let total = 0;
-  for (const l of lines) {
-    const it = items.get(Number(l.id));
-    if (!it || !it.on || it.price == null) return fail(`「${it ? it.name : '這個品項'}」目前沒有供應，請重新整理再點一次`);
-    if (shopNow && it.where === 'pre') return fail(`「${it.name}」要事先預訂喔`);
-    if (!shopNow && it.where === 'shop') return fail(`「${it.name}」只能在店內點`);
-    if (shopNow && SUPPLY.includes(it.cat)) {
-      if (!t.ids.includes(it.id)) return fail(`今天沒有「${it.name}」，請重新整理看最新菜單`);
-      if (t.sold.includes(it.id)) return fail(`「${it.name}」今天賣完了`);
-    }
-    const qty = Math.floor(Number(l.qty));
-    if (!(qty >= 1 && qty <= MAX_QTY)) return fail(`「${it.name}」數量不對`);
-    let price = it.price, size = '', forced = [];
-    if (it.sizes.length) {
-      const s = it.sizes.find(x => x.n === l.size);
-      if (!s) return fail(`請選「${it.name}」的規格`);
-      price = s.p; size = s.n; forced = s.f || [];
-    }
-    // 規格可以鎖住選項(例:一壺只有熱的)
-    const opts = [];
-    for (const o of it.opts) {
-      const fixed = forced.find(c => o.c.includes(c));
-      const v = fixed || (o.c.length === 1 ? o.c[0] : l.opts?.[o.n]);
-      if (!o.c.includes(v)) return fail(`請選「${it.name}」的${o.n}`);
-      opts.push(v);
-    }
-    out.push({ id: it.id, name: it.name, size, opts, qty, price });
-    total += price * qty;
-  }
+  const { error, out } = await buildLines(DB, lines, kind);
+  if (error) return fail(error);
+  const total = out.reduce((n, l) => n + l.price * l.qty, 0);
 
   const now = tw();
   order['品項'] = JSON.stringify(out);
@@ -383,7 +390,7 @@ async function setDiscount(DB, b) {
   return json({ ok: true, order: orderOf({ ...r, '總額': total, '折扣': full - total, '更新時間': now }) });
 }
 
-// 客人臨時不要某一項:店員直接改這張單的數量(0 = 刪掉),不用重下。只有還沒收錢的單可以改。
+// 客人臨時不要某一項、或想多點:店員直接改這張單的數量(0 = 刪掉)、加品項(add),不用重下。只有還沒收錢的單可以改。
 // was = 店員畫面上原本的數量,對不起來(別台剛改過)就不改。有打 9 折的照新的金額重算
 async function editItems(DB, b) {
   const r = await DB.prepare('SELECT * FROM cafe_orders WHERE id = ?').bind(Number(b.id)).first();
@@ -393,6 +400,13 @@ async function editItems(DB, b) {
   if (was.length !== items.length || qty.length !== items.length || items.some((l, i) => l.qty !== was[i])) return fail('這張單剛剛被改過，請看一下新的內容再改', { order: orderOf(r) });
   if (qty.some(q => !Number.isInteger(q) || q < 0 || q > MAX_QTY)) return fail('數量不對');
   const left = items.map((l, i) => ({ ...l, qty: qty[i] })).filter(l => l.qty);
+  const add = Array.isArray(b.add) ? b.add : [];
+  if (left.length + add.length > MAX_LINES) return fail('品項太多了,請分兩張單');
+  if (add.length) {
+    const { error, out } = await buildLines(DB, add, r['類型']);
+    if (error) return fail(error);
+    left.push(...out);
+  }
   if (!left.length) return fail('全部都不要的話，請按「取消」這張單');
   const full = left.reduce((s, l) => s + l.price * l.qty, 0), total = r['折扣'] ? Math.round(full * 9 / 10) : full;
   const now = tw(), json2 = JSON.stringify(left);
